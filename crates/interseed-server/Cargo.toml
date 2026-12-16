@@ -1,0 +1,14 @@
+[package]
+name = "interseed-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+interseed-core = { path = "../interseed-core" }
+interseed-transport = { path = "../interseed-transport" }
+interseed-source = { path = "../interseed-source" }
+interseed-postproc = { path = "../interseed-postproc" }

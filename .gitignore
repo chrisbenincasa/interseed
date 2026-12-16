@@ -1,0 +1,26 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Node / React frontend
+/web/node_modules/
+/web/dist/
+/web/.vite/
+
+# Local runtime state & secrets
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example
+*.interseed.part
+
+# Benchmark scratch outputs
+/bench-out/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/interseed-core",
+    "crates/interseed-transport",
+    "crates/interseed-source",
+    "crates/interseed-postproc",
+    "crates/interseed-server",
+    "crates/interseed-bench",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/interseed/interseed"
+rust-version = "1.85"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
