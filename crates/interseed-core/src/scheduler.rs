@@ -261,6 +261,39 @@ impl BandwidthLimiter {
         }
     }
 
+    /// Return the configured fallback default limit (`0` = unlimited).
+    pub fn default_limit(&self) -> u64 {
+        match self.state.lock() {
+            Ok(guard) => guard.default_limit_bytes_per_sec,
+            Err(_) => 0,
+        }
+    }
+
+    /// Return the active matching [`BandwidthSchedule`] at `at` (choosing the tightest
+    /// non-zero schedule if multiple overlap), if any.
+    pub fn active_schedule_at(&self, at: DateTime<Utc>) -> Option<BandwidthSchedule> {
+        let guard = self.state.lock().ok()?;
+        let mut matched: Option<BandwidthSchedule> = None;
+        for schedule in &guard.schedules {
+            if schedule_matches(schedule, at) {
+                matched = match matched {
+                    None => Some(schedule.clone()),
+                    Some(cur) => {
+                        if schedule.max_bytes_per_sec > 0
+                            && (cur.max_bytes_per_sec == 0
+                                || schedule.max_bytes_per_sec < cur.max_bytes_per_sec)
+                        {
+                            Some(schedule.clone())
+                        } else {
+                            Some(cur)
+                        }
+                    }
+                };
+            }
+        }
+        matched
+    }
+
     /// Wait until `bytes` of bandwidth budget are available.
     ///
     /// Large requests (`bytes > burst`) are automatically chunked so callers

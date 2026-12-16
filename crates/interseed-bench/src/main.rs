@@ -1,3 +1,5 @@
+mod smoke;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -41,10 +43,13 @@ enum Commands {
 
     /// Run a full benchmark matrix (WebDAV HTTP/1.1 vs HTTP/2 x streams x chunk sizes + SFTP).
     Sweep(SweepArgs),
+
+    /// Run strictly read-only Phase 1 smoke tests (local tools/FUSE, qBittorrent discovery + path stat, optional local temp pull).
+    Smoke(smoke::SmokeArgs),
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
-enum CliHttpVersion {
+pub(crate) enum CliHttpVersion {
     Auto,
     Http1,
     Http2,
@@ -71,14 +76,14 @@ impl CliHttpVersion {
 }
 
 #[derive(Debug, Clone, Args)]
-struct WebDavConnArgs {
+pub(crate) struct WebDavConnArgs {
     #[arg(long, env = "INTERSEED_WEBDAV_URL")]
     webdav_url: Option<String>,
 
     #[arg(long, env = "INTERSEED_WEBDAV_USER")]
     webdav_user: Option<String>,
 
-    #[arg(long, env = "INTERSEED_WEBDAV_PASS")]
+    #[arg(long, env = "INTERSEED_WEBDAV_PASS", hide_env_values = true)]
     webdav_pass: Option<String>,
 
     #[arg(long, env = "INTERSEED_WEBDAV_REMOTE_PATH")]
@@ -89,7 +94,7 @@ struct WebDavConnArgs {
 }
 
 #[derive(Debug, Clone, Args)]
-struct SshConnArgs {
+pub(crate) struct SshConnArgs {
     #[arg(long, env = "INTERSEED_SSH_HOST")]
     ssh_host: Option<String>,
 
@@ -99,13 +104,13 @@ struct SshConnArgs {
     #[arg(long, env = "INTERSEED_SSH_USER")]
     ssh_user: Option<String>,
 
-    #[arg(long, env = "INTERSEED_SSH_PASS")]
+    #[arg(long, env = "INTERSEED_SSH_PASS", hide_env_values = true)]
     ssh_pass: Option<String>,
 
     #[arg(long, env = "INTERSEED_SSH_KEY_PATH")]
     ssh_key_path: Option<PathBuf>,
 
-    #[arg(long, env = "INTERSEED_SSH_KEY_PASSPHRASE")]
+    #[arg(long, env = "INTERSEED_SSH_KEY_PASSPHRASE", hide_env_values = true)]
     ssh_key_passphrase: Option<String>,
 
     #[arg(long, env = "INTERSEED_SFTP_REMOTE_PATH")]
@@ -289,10 +294,11 @@ async fn main() -> Result<()> {
         Commands::Webdav(args) => cmd_webdav(args).await,
         Commands::Sftp(args) => cmd_sftp(args).await,
         Commands::Sweep(args) => cmd_sweep(args).await,
+        Commands::Smoke(args) => smoke::cmd_smoke(args).await,
     }
 }
 
-fn build_webdav_transport(
+pub(crate) fn build_webdav_transport(
     args: &WebDavConnArgs,
     http_version: HttpVersionMode,
 ) -> Result<WebDavTransport> {
@@ -312,7 +318,7 @@ fn build_webdav_transport(
     WebDavTransport::new(cfg).context("failed to initialize WebDavTransport")
 }
 
-fn build_ssh_config(args: &SshConnArgs, max_sessions: usize) -> Result<SshConfig> {
+pub(crate) fn build_ssh_config(args: &SshConnArgs, max_sessions: usize) -> Result<SshConfig> {
     let host = args
         .ssh_host
         .as_deref()

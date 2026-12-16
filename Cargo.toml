@@ -24,6 +24,7 @@ all = { level = "warn", priority = -1 }
 
 [workspace.dependencies]
 anyhow = "1"
+argon2 = "0.5"
 async-trait = "0.1"
 axum = "0.8"
 base64 = "0.22"
@@ -38,12 +39,14 @@ futures-core = "0.3"
 futures-util = "0.3"
 globset = "0.4"
 hex = "0.4"
+mime_guess = "2"
 percent-encoding = "2"
 quick-xml = "0.37"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "http2", "charset", "cookies", "json"] }
 russh = "0.51"
 russh-sftp = "2.1"
+rust-embed = "8"
 rustix = { version = "1", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -52,6 +55,7 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio",
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net", "signal", "process"] }
+tower-http = { version = "0.6", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"

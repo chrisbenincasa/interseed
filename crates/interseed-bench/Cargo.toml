@@ -9,11 +9,18 @@ workspace = true
 
 [dependencies]
 interseed-core = { path = "../interseed-core" }
+interseed-postproc = { path = "../interseed-postproc" }
+interseed-server = { path = "../interseed-server" }
+interseed-source = { path = "../interseed-source" }
 interseed-transport = { path = "../interseed-transport" }
 anyhow.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
 clap.workspace = true
 comfy-table.workspace = true
 dotenvy.workspace = true
+tempfile.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+url.workspace = true
