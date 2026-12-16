@@ -37,3 +37,23 @@ SeedSync hardcodes `lftp` subprocesses (typically over SFTP). Debugging real-wor
 
 - **Positive:** Substantially higher WAN/VPN speeds on Ultra.cc and HTTPS-capable seedboxes; universal SSH fallback; clean proxy/VPN compatibility; extensible to `HttpIndexTransport`, `FtpsTransport`, and `AgentTransport`.
 - **Negative:** Maintaining two protocol implementations in v1 (`WebDavTransport` and `SftpTransport`). Mitigated by a small, strict `Transport` trait and shared chunk-scheduler logic in `interseed-core`.
+
+## Phase 0 Benchmark Findings (2026-12-16)
+
+Benchmarked against Ultra.cc (`spica.usbx.me`) over a **direct connection (not through a VPN)** using a 102.25 MiB `.mkv` sample file. All 19 runs passed post-write disk readback verification against remote SSH `sha256sum` with `0` retries (`b3sum` and `xxhsum` are not preinstalled on Ultra.cc).
+
+| Transport | Best / Representative Config | Throughput (MiB/s) | Notes |
+| --- | --- | ---: | --- |
+| HTTPS Range (`http1`) | 8 streams × 16 MiB chunk | **75.84** | Peak (~636 Mbps); independent TCP connections per stream |
+| HTTPS Range (`http1`) | 8 streams × 8 MiB chunk | 66.06 | 6×8 MiB: 63.57 MiB/s; 4×8 MiB: 63.10 MiB/s |
+| HTTPS Range (`http2`) | 8 streams × 8 MiB chunk | 67.04 | 8×16 MiB: 62.21 MiB/s; 6×16 MiB: 56.65 MiB/s |
+| Native SFTP (`russh-sftp`) | 4 streams, 64 in-flight × 128 KiB, 4 MiB chunk | **12.18** | 6.2× slower than HTTPS Range |
+
+### Key Takeaways & Operational Caveat
+
+1. **Ultra.cc HTTP Access vs. WebDAV:** Ultra.cc's built-in **HTTP Access** (`https://<user>.<host>.usbx.me/`) is plain nginx serving `downloads/` over `HTTP/1.1` with `HEAD` + `206 Partial Content` (returning `405` on `PROPFIND`), whereas `/webdav` requires installing a separate WebDAV app. `WebDavTransport::probe` now falls back to `HEAD` + `Range: bytes=0-0` on `405` so plain HTTPS Range works out of the box without requiring WebDAV or `PROPFIND`.
+2. **Default Transport Profile:** `HTTP/1.1` multi-range (`http1`, 4–8 streams, 8–16 MiB chunks) is confirmed as the v1 primary default.
+3. **Provider Guidance & Fair-Use Risk:** Ultra.cc's documentation explicitly advises *"For simple browser downloads, use HTTP Access. For large or long-running transfers, use SFTP, LFTP, or Rclone."* Using HTTPS Range for automated daemon transfers intentionally diverges from that recommendation due to the 6.2× throughput advantage. To minimize the risk of throttling or Fair Usage Policy issues:
+   - Keep `max_global_streams` conservative (default `4–8` streams, never unbounded).
+   - Strictly honor HTTP `429`/`503` and `Retry-After` headers with exponential backoff.
+   - Retain `SftpTransport` as a first-class fallback (and consider tuning `read_size_kib` to `32` to match OpenSSH `sftp-server`'s packet cap if SFTP throughput becomes important).

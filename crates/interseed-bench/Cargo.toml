@@ -10,3 +10,10 @@ workspace = true
 [dependencies]
 interseed-core = { path = "../interseed-core" }
 interseed-transport = { path = "../interseed-transport" }
+anyhow.workspace = true
+clap.workspace = true
+comfy-table.workspace = true
+dotenvy.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
