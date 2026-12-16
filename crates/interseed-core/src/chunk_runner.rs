@@ -4,13 +4,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use async_trait::async_trait;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tracing::{debug, warn};
 
 use crate::error::{TransferError, TransferResult};
+use crate::scheduler::{BandwidthLimiter, FileStreamBudget, StreamBudget};
 use crate::transport::Transport;
 
 /// Lifecycle state of an individual byte-range chunk (ADR-0003).
@@ -21,6 +22,29 @@ pub enum ChunkState {
     InFlight,
     Written,
     Failed,
+}
+
+impl ChunkState {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::InFlight => "in_flight",
+            Self::Written => "written",
+            Self::Failed => "failed",
+        }
+    }
+
+    pub fn parse(s: &str) -> TransferResult<Self> {
+        match s {
+            "pending" => Ok(Self::Pending),
+            "in_flight" => Ok(Self::InFlight),
+            "written" => Ok(Self::Written),
+            "failed" => Ok(Self::Failed),
+            other => Err(TransferError::Protocol(format!(
+                "unknown chunk state: {other}"
+            ))),
+        }
+    }
 }
 
 /// Persistent ledger entry for a single fixed-size byte range.
@@ -68,22 +92,23 @@ pub fn plan_chunks(total_size: u64, chunk_size: u64) -> TransferResult<Vec<Chunk
 ///
 /// Phase 0 provides [`MemoryChunkLedger`] and [`FileChunkLedger`]; Phase 1 adds
 /// a SQLite-backed implementation behind the same semantics.
+#[async_trait]
 pub trait ChunkLedger: Send + Sync {
     /// Return a snapshot of all chunks.
-    fn chunks(&self) -> TransferResult<Vec<ChunkRecord>>;
+    async fn chunks(&self) -> TransferResult<Vec<ChunkRecord>>;
 
     /// Reset any `InFlight` chunks back to `Pending` (crash / VPN-drop resume).
-    fn reset_in_flight(&self) -> TransferResult<usize>;
+    async fn reset_in_flight(&self) -> TransferResult<usize>;
 
     /// Transition a chunk to `InFlight`, incrementing its attempt counter.
-    fn mark_in_flight(&self, index: u32) -> TransferResult<u32>;
+    async fn mark_in_flight(&self, index: u32) -> TransferResult<u32>;
 
     /// Transition a chunk to `Written` after exact expected bytes are flushed to disk.
-    fn mark_written(&self, index: u32) -> TransferResult<()>;
+    async fn mark_written(&self, index: u32) -> TransferResult<()>;
 
     /// Record a failed attempt; transitions to `Failed` when `permanent_or_exhausted` is true,
     /// otherwise returns to `Pending` for retry.
-    fn mark_failed(
+    async fn mark_failed(
         &self,
         index: u32,
         error: String,
@@ -91,9 +116,10 @@ pub trait ChunkLedger: Send + Sync {
     ) -> TransferResult<()>;
 
     /// Returns true if and only if every chunk in the ledger is [`ChunkState::Written`].
-    fn is_complete(&self) -> TransferResult<bool> {
+    async fn is_complete(&self) -> TransferResult<bool> {
         Ok(self
-            .chunks()?
+            .chunks()
+            .await?
             .iter()
             .all(|c| c.state == ChunkState::Written))
     }
@@ -119,8 +145,9 @@ impl MemoryChunkLedger {
     }
 }
 
+#[async_trait]
 impl ChunkLedger for MemoryChunkLedger {
-    fn chunks(&self) -> TransferResult<Vec<ChunkRecord>> {
+    async fn chunks(&self) -> TransferResult<Vec<ChunkRecord>> {
         let guard = self
             .chunks
             .lock()
@@ -128,7 +155,7 @@ impl ChunkLedger for MemoryChunkLedger {
         Ok(guard.clone())
     }
 
-    fn reset_in_flight(&self) -> TransferResult<usize> {
+    async fn reset_in_flight(&self) -> TransferResult<usize> {
         let mut guard = self
             .chunks
             .lock()
@@ -143,7 +170,7 @@ impl ChunkLedger for MemoryChunkLedger {
         Ok(count)
     }
 
-    fn mark_in_flight(&self, index: u32) -> TransferResult<u32> {
+    async fn mark_in_flight(&self, index: u32) -> TransferResult<u32> {
         let mut guard = self
             .chunks
             .lock()
@@ -156,7 +183,7 @@ impl ChunkLedger for MemoryChunkLedger {
         Ok(chunk.attempts)
     }
 
-    fn mark_written(&self, index: u32) -> TransferResult<()> {
+    async fn mark_written(&self, index: u32) -> TransferResult<()> {
         let mut guard = self
             .chunks
             .lock()
@@ -169,7 +196,7 @@ impl ChunkLedger for MemoryChunkLedger {
         Ok(())
     }
 
-    fn mark_failed(
+    async fn mark_failed(
         &self,
         index: u32,
         error: String,
@@ -281,8 +308,9 @@ impl FileChunkLedger {
     }
 }
 
+#[async_trait]
 impl ChunkLedger for FileChunkLedger {
-    fn chunks(&self) -> TransferResult<Vec<ChunkRecord>> {
+    async fn chunks(&self) -> TransferResult<Vec<ChunkRecord>> {
         let guard = self
             .state
             .lock()
@@ -290,7 +318,7 @@ impl ChunkLedger for FileChunkLedger {
         Ok(guard.chunks.clone())
     }
 
-    fn reset_in_flight(&self) -> TransferResult<usize> {
+    async fn reset_in_flight(&self) -> TransferResult<usize> {
         let mut guard = self
             .state
             .lock()
@@ -308,7 +336,7 @@ impl ChunkLedger for FileChunkLedger {
         Ok(count)
     }
 
-    fn mark_in_flight(&self, index: u32) -> TransferResult<u32> {
+    async fn mark_in_flight(&self, index: u32) -> TransferResult<u32> {
         let mut guard = self
             .state
             .lock()
@@ -324,7 +352,7 @@ impl ChunkLedger for FileChunkLedger {
         Ok(attempts)
     }
 
-    fn mark_written(&self, index: u32) -> TransferResult<()> {
+    async fn mark_written(&self, index: u32) -> TransferResult<()> {
         let mut guard = self
             .state
             .lock()
@@ -339,7 +367,7 @@ impl ChunkLedger for FileChunkLedger {
         Ok(())
     }
 
-    fn mark_failed(
+    async fn mark_failed(
         &self,
         index: u32,
         error: String,
@@ -421,11 +449,30 @@ impl TransferStats {
 /// ledger tracking, and transient-error retry with capped exponential backoff.
 pub struct ChunkRunner {
     config: ChunkRunnerConfig,
+    stream_budget: Option<Arc<StreamBudget>>,
+    bandwidth_limiter: Option<Arc<BandwidthLimiter>>,
 }
 
 impl ChunkRunner {
     pub fn new(config: ChunkRunnerConfig) -> Self {
-        Self { config }
+        Self {
+            config,
+            stream_budget: None,
+            bandwidth_limiter: None,
+        }
+    }
+
+    /// Attach a shared two-level [`StreamBudget`] enforcing a global stream ceiling
+    /// in addition to `config.max_streams`.
+    pub fn with_stream_budget(mut self, stream_budget: Arc<StreamBudget>) -> Self {
+        self.stream_budget = Some(stream_budget);
+        self
+    }
+
+    /// Attach a shared [`BandwidthLimiter`] applied as chunk bytes arrive.
+    pub fn with_bandwidth_limiter(mut self, bandwidth_limiter: Arc<BandwidthLimiter>) -> Self {
+        self.bandwidth_limiter = Some(bandwidth_limiter);
+        self
     }
 
     /// Download `remote_path` (with known `total_size`) into `local_part_path`,
@@ -489,12 +536,12 @@ impl ChunkRunner {
         let file = Arc::new(file);
 
         // Crash / VPN-drop resume: reset any stale InFlight chunks to Pending.
-        let reset_count = ledger.reset_in_flight()?;
+        let reset_count = ledger.reset_in_flight().await?;
         if reset_count > 0 {
             debug!(reset_count, "reset stale in-flight chunks to pending");
         }
 
-        let all_chunks = ledger.chunks()?;
+        let all_chunks = ledger.chunks().await?;
         let total_chunks = all_chunks.len();
         let mut pending_chunks = Vec::new();
         let mut skipped = 0usize;
@@ -508,20 +555,34 @@ impl ChunkRunner {
         }
 
         let max_streams = self.config.max_streams.max(1);
-        let semaphore = Arc::new(Semaphore::new(max_streams));
+        let global_budget = self
+            .stream_budget
+            .clone()
+            .unwrap_or_else(|| Arc::new(StreamBudget::new(max_streams)));
+        let file_budget = Arc::new(global_budget.for_file(max_streams));
         let mut join_set: JoinSet<TransferResult<(u64, u32)>> = JoinSet::new();
 
         for chunk in pending_chunks {
             let transport = Arc::clone(&transport);
             let ledger = Arc::clone(&ledger);
             let file = Arc::clone(&file);
-            let semaphore = Arc::clone(&semaphore);
+            let file_budget = Arc::clone(&file_budget);
+            let bandwidth_limiter = self.bandwidth_limiter.clone();
             let remote_path = remote_path.to_string();
             let config = self.config.clone();
 
             join_set.spawn(async move {
-                fetch_and_write_chunk(transport, ledger, file, semaphore, &remote_path, chunk, &config)
-                    .await
+                fetch_and_write_chunk(
+                    transport,
+                    ledger,
+                    file,
+                    file_budget,
+                    bandwidth_limiter,
+                    &remote_path,
+                    chunk,
+                    &config,
+                )
+                .await
             });
         }
 
@@ -550,7 +611,7 @@ impl ChunkRunner {
         }
 
         // Verify ledger completeness AND exact file size before returning success.
-        if !ledger.is_complete()? {
+        if !ledger.is_complete().await? {
             return Err(TransferError::Protocol(
                 "chunk runner finished with incomplete chunk ledger".into(),
             ));
@@ -588,11 +649,13 @@ impl ChunkRunner {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn fetch_and_write_chunk(
     transport: Arc<dyn Transport>,
     ledger: Arc<dyn ChunkLedger>,
     file: Arc<File>,
-    semaphore: Arc<Semaphore>,
+    file_budget: Arc<FileStreamBudget>,
+    bandwidth_limiter: Option<Arc<BandwidthLimiter>>,
     remote_path: &str,
     chunk: ChunkRecord,
     config: &ChunkRunnerConfig,
@@ -600,15 +663,13 @@ async fn fetch_and_write_chunk(
     let mut retries_used = 0u32;
 
     loop {
-        let permit = Arc::clone(&semaphore)
-            .acquire_owned()
-            .await
-            .map_err(|_| TransferError::LocalIo("concurrency semaphore closed".into()))?;
+        let permit = file_budget.acquire().await?;
 
-        let attempt = ledger.mark_in_flight(chunk.index)?;
+        let attempt = ledger.mark_in_flight(chunk.index).await?;
         let result = stream_chunk_with_coalescing(
             transport.as_ref(),
             Arc::clone(&file),
+            bandwidth_limiter.as_deref(),
             remote_path,
             chunk.offset,
             chunk.length,
@@ -621,12 +682,14 @@ async fn fetch_and_write_chunk(
 
         match result {
             Ok(()) => {
-                ledger.mark_written(chunk.index)?;
+                ledger.mark_written(chunk.index).await?;
                 return Ok((chunk.length, retries_used));
             }
             Err(err) => {
                 let can_retry = err.is_transient() && retries_used < config.max_chunk_retries;
-                ledger.mark_failed(chunk.index, err.to_string(), !can_retry)?;
+                ledger
+                    .mark_failed(chunk.index, err.to_string(), !can_retry)
+                    .await?;
 
                 if !can_retry {
                     return Err(err);
@@ -670,6 +733,7 @@ fn compute_backoff(
 async fn stream_chunk_with_coalescing(
     transport: &dyn Transport,
     file: Arc<File>,
+    bandwidth_limiter: Option<&BandwidthLimiter>,
     remote_path: &str,
     offset: u64,
     expected_len: u64,
@@ -688,6 +752,9 @@ async fn stream_chunk_with_coalescing(
         let bytes = item?;
         if bytes.is_empty() {
             continue;
+        }
+        if let Some(limiter) = bandwidth_limiter {
+            limiter.acquire(bytes.len()).await;
         }
         received = received.saturating_add(bytes.len() as u64);
         if received > expected_len {
@@ -752,23 +819,23 @@ mod tests {
         assert!(plan_chunks(10, 0).is_err());
     }
 
-    #[test]
-    fn file_ledger_persists_and_resets_in_flight_on_reopen() {
+    #[tokio::test]
+    async fn file_ledger_persists_and_resets_in_flight_on_reopen() {
         let dir = tempdir().unwrap();
         let ledger_path = dir.path().join("test.ledger.json");
 
         {
             let ledger = FileChunkLedger::open_or_create(&ledger_path, 30, 10).unwrap();
-            ledger.mark_in_flight(0).unwrap();
-            ledger.mark_written(0).unwrap();
-            ledger.mark_in_flight(1).unwrap();
+            ledger.mark_in_flight(0).await.unwrap();
+            ledger.mark_written(0).await.unwrap();
+            ledger.mark_in_flight(1).await.unwrap();
         }
 
         let reopened = FileChunkLedger::open_or_create(&ledger_path, 30, 10).unwrap();
-        let reset = reopened.reset_in_flight().unwrap();
+        let reset = reopened.reset_in_flight().await.unwrap();
         assert_eq!(reset, 1);
 
-        let chunks = reopened.chunks().unwrap();
+        let chunks = reopened.chunks().await.unwrap();
         assert_eq!(chunks[0].state, ChunkState::Written);
         assert_eq!(chunks[1].state, ChunkState::Pending);
         assert_eq!(chunks[2].state, ChunkState::Pending);

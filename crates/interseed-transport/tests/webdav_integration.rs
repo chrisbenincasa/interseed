@@ -399,7 +399,7 @@ async fn file_ledger_resumes_cleanly_after_aborted_transfer() {
         )
         .await;
     assert!(run1.is_err(), "run 1 should fail due to simulated drop with 0 retries");
-    assert!(!ledger1.is_complete().unwrap());
+    assert!(!ledger1.is_complete().await.unwrap());
 
     // Clear remaining drops so run 2 can resume cleanly.
     state.drop_next_range_requests.store(0, Ordering::SeqCst);
@@ -410,6 +410,7 @@ async fn file_ledger_resumes_cleanly_after_aborted_transfer() {
     );
     let written_before_resume = ledger2
         .chunks()
+        .await
         .unwrap()
         .iter()
         .filter(|c| c.state == ChunkState::Written)
@@ -437,7 +438,7 @@ async fn file_ledger_resumes_cleanly_after_aborted_transfer() {
 
     assert_eq!(stats.chunks_skipped_already_written, written_before_resume);
     assert_eq!(stats.chunks_fetched + stats.chunks_skipped_already_written, 4);
-    assert!(ledger2.is_complete().unwrap());
+    assert!(ledger2.is_complete().await.unwrap());
 
     let actual_bytes = std::fs::read(&part_path).unwrap();
     assert!(!actual_bytes.contains(&0u8));
