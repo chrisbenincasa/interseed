@@ -10,10 +10,10 @@ interface ChunkMapBarProps {
 }
 
 const CHUNK_COLOR: Record<ChunkRecord["state"], string> = {
-  written: "bg-emerald-500",
-  in_flight: "bg-sky-400 animate-pulse",
-  failed: "bg-rose-500",
-  pending: "bg-slate-800",
+  written: "bg-ok",
+  in_flight: "bg-active animate-pulse",
+  failed: "bg-err",
+  pending: "bg-elevated",
 };
 
 export function ChunkMapBar({
@@ -36,14 +36,14 @@ export function ChunkMapBar({
 
   if (allChunks.length === 0) {
     return (
-      <div className="space-y-1">
-        <div className="h-2.5 w-full overflow-hidden rounded bg-slate-800">
+      <div className="space-y-1.5">
+        <div className="h-2.5 w-full overflow-hidden rounded bg-canvas ring-1 ring-border-subtle">
           <div
-            className="h-full bg-sky-500 transition-all duration-300"
+            className="h-full bg-accent transition-all duration-300"
             style={{ width: `${pct}%` }}
           />
         </div>
-        <div className="flex justify-between text-[11px] font-mono text-slate-400">
+        <div className="flex justify-between text-[11px] font-mono text-ink-muted">
           <span>{pct}%</span>
           <span>Awaiting chunk plan</span>
         </div>
@@ -51,7 +51,6 @@ export function ChunkMapBar({
     );
   }
 
-  // Downsample visually if there are > 120 chunks so DOM stays crisp
   const maxSegments = 120;
   const step = Math.max(1, Math.ceil(allChunks.length / maxSegments));
   const segments: ChunkRecord["state"][] = [];
@@ -68,22 +67,22 @@ export function ChunkMapBar({
   const failedCount = allChunks.filter((c) => c.state === "failed").length;
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       <div
-        className="flex h-3 w-full gap-[1px] overflow-hidden rounded bg-slate-900 p-[1px] ring-1 ring-slate-800"
+        className="flex h-2.5 w-full gap-[1px] overflow-hidden rounded bg-canvas p-[1px] ring-1 ring-border-subtle"
         title={`${writtenCount}/${allChunks.length} chunks written (${inFlightCount} in flight, ${failedCount} failed)`}
       >
         {segments.map((st, idx) => (
           <div key={idx} className={`flex-1 rounded-[1px] ${CHUNK_COLOR[st]}`} />
         ))}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-ink-muted">
         <span>
           {writtenCount}/{allChunks.length} chunks written
           {inFlightCount > 0 ? ` · ${inFlightCount} active` : ""}
           {failedCount > 0 ? ` · ${failedCount} failed` : ""}
         </span>
-        <span>{pct}%</span>
+        <span className="text-ink">{pct}%</span>
       </div>
     </div>
   );

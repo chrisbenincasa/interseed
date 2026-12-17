@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="#101412" stroke="#2b3832" stroke-width="3" />
+  <!-- Subtle soil / horizon arc -->
+  <path d="M16 49.5C22 47 42 47 48 49.5" stroke="#2b3832" stroke-width="3" stroke-linecap="round" />
+  <!-- Stem -->
+  <path d="M32 47V26" stroke="#fbbf24" stroke-width="4" stroke-linecap="round" />
+  <!-- Right leaf (harvest amber) -->
+  <path
+    d="M32 30C32 19.5 39.5 13 50 13C49.5 23.5 42 30 32 30Z"
+    fill="#f59e0b"
+    fill-opacity="0.32"
+    stroke="#fbbf24"
+    stroke-width="3.5"
+    stroke-linejoin="round"
+  />
+  <!-- Left leaf (fresh emerald sprout) -->
+  <path
+    d="M32 36C32 27.5 25.5 22 16 22C16.5 30.5 23 36 32 36Z"
+    fill="#10b981"
+    fill-opacity="0.35"
+    stroke="#6ee7b7"
+    stroke-width="3.5"
+    stroke-linejoin="round"
+  />
+  <!-- Plump seed at base -->
+  <circle cx="32" cy="48" r="5" fill="#fbbf24" />
+  <circle cx="30.5" cy="46.5" r="1.5" fill="#fffbeb" />
+</svg>

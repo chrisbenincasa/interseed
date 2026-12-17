@@ -1,11 +1,29 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" data-theme="dark" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1" />
     <title>interseed — Seedbox Synchronizer</title>
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem("interseed-theme") || "system";
+          var resolved =
+            pref === "light" || pref === "dark"
+              ? pref
+              : window.matchMedia("(prefers-color-scheme: light)").matches
+              ? "light"
+              : "dark";
+          var root = document.documentElement;
+          root.dataset.theme = resolved;
+          root.classList.toggle("dark", resolved === "dark");
+          root.style.colorScheme = resolved;
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-slate-950 text-slate-100 antialiased selection:bg-sky-500/30">
+  <body class="bg-canvas text-ink antialiased selection:bg-accent/25 selection:text-accent-bright">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -10,6 +10,7 @@ workspace = true
 [dependencies]
 async-trait.workspace = true
 chrono.workspace = true
+futures-util.workspace = true
 globset.workspace = true
 interseed-core = { path = "../interseed-core" }
 regex.workspace = true

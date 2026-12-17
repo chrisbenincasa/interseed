@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { API_BASE } from "../api/client";
 import type { TelemetrySnapshot } from "../api/types";
 
 export interface TelemetryPoint {
@@ -19,7 +20,9 @@ export function useLiveTelemetry(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
 
-    const es = new EventSource("/api/v1/events", { withCredentials: true });
+    const es = new EventSource(`${API_BASE}/api/v1/events`, {
+      withCredentials: true,
+    });
     let prevSignature = "";
 
     es.onopen = () => setConnected(true);

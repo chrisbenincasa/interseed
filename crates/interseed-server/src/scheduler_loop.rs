@@ -9,7 +9,7 @@ use interseed_source::QueueRuleEngine;
 use tokio::sync::watch;
 use tracing::{debug, info, warn};
 
-use crate::config::{build_source, build_transport, build_verifier};
+use crate::config::{build_transport, build_verifier};
 use crate::pipeline::{PipelineConfig, PipelineRunSummary, SyncPipeline};
 use crate::state::AppState;
 
@@ -46,7 +46,7 @@ pub async fn build_pipeline_for_profile(
     profile: &Profile,
 ) -> TransferResult<SyncPipeline> {
     let transport = build_transport(profile)?;
-    let source = build_source(profile, transport.clone())?;
+    let source = state.get_or_build_source(profile, transport.clone())?;
     let verifier = build_verifier(profile)?;
     let rule_records = state.store().list_queue_rules(&profile.id).await?;
     let default_action = state.global_settings().default_rule_action;

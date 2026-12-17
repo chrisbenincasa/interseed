@@ -2,13 +2,24 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Archive,
+  ArrowUp,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
+  Folder,
+  FolderOpen,
+  FolderSearch,
+  Globe,
   HardDrive,
   KeyRound,
+  Pencil,
   Plus,
   RefreshCw,
   Shield,
+  ShieldCheck,
+  Tag,
   Trash2,
   Upload,
   Wifi,
@@ -19,9 +30,19 @@ import type {
   ArchiveRetentionPolicy,
   AuthMode,
   BandwidthSchedule,
+  Profile,
   ProfileTestResponse,
   StatusResponse,
 } from "../api/types";
+import {
+  Button,
+  Card,
+  Field,
+  FormSection,
+  Input,
+  SectionHeader,
+  Select,
+} from "../components/ui/primitives";
 import {
   formatBytes,
   formatMinutes,
@@ -29,20 +50,64 @@ import {
   parseTimeToMinutes,
 } from "../lib/format";
 
+export type SettingsSection =
+  | "profiles"
+  | "bandwidth"
+  | "security"
+  | "diagnostics";
+
+export const SETTINGS_SECTIONS: {
+  id: SettingsSection;
+  label: string;
+  description: string;
+}[] = [
+  {
+    id: "profiles",
+    label: "Sync Profiles",
+    description: "Remote transports, source discovery, and local staging paths",
+  },
+  {
+    id: "bandwidth",
+    label: "Bandwidth & Limits",
+    description: "Global stream cap, poll interval, and rate schedule windows",
+  },
+  {
+    id: "security",
+    label: "Security & Backup",
+    description: "Web UI authentication, API key, and JSON config export/import",
+  },
+  {
+    id: "diagnostics",
+    label: "Diagnostics",
+    description: "Host extraction binaries and staging/destination mount health",
+  },
+];
+
 interface SettingsViewProps {
   status: StatusResponse | undefined;
+  section: SettingsSection;
+  onSelectSection: (section: SettingsSection) => void;
 }
 
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export function SettingsView({ status }: SettingsViewProps) {
+export function SettingsView({
+  status,
+  section,
+  onSelectSection,
+}: SettingsViewProps) {
   const qc = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, ProfileTestResponse>>({});
+  const [copiedKey, setCopiedKey] = useState(false);
 
-  // Profile Wizard state
+  // Profile Wizard state (shared for create & edit)
   const [showWizard, setShowWizard] = useState(false);
+  const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
+  const [showDirPicker, setShowDirPicker] = useState(false);
+  const [pickerPath, setPickerPath] = useState("");
   const [pName, setPName] = useState("");
+  const [pEnabled, setPEnabled] = useState(true);
   const [pTransportKind, setPTransportKind] = useState<"webdav" | "sftp">("webdav");
   const [pWebDavUrl, setPWebDavUrl] = useState("https://");
   const [pWebDavUser, setPWebDavUser] = useState("");
@@ -77,7 +142,6 @@ export function SettingsView({ status }: SettingsViewProps) {
   const [pAutoExtract, setPAutoExtract] = useState(true);
   const [pExcludes, setPExcludes] = useState("**/Sample/**, *.exe, *.url");
 
-  // Global & Auth & Schedules state
   const { data: profiles = [] } = useQuery({
     queryKey: ["profiles"],
     queryFn: api.getProfiles,
@@ -85,6 +149,17 @@ export function SettingsView({ status }: SettingsViewProps) {
   const { data: settings } = useQuery({
     queryKey: ["settings"],
     queryFn: api.getSettings,
+  });
+
+  const {
+    data: pickerData,
+    isLoading: pickerLoading,
+    error: pickerError,
+  } = useQuery({
+    queryKey: ["profile-dir-picker", editingProfileId, pickerPath],
+    queryFn: () => api.browseProfile(editingProfileId!, pickerPath),
+    enabled: Boolean(showDirPicker && editingProfileId),
+    retry: false,
   });
 
   const [maxStreams, setMaxStreams] = useState(8);
@@ -107,14 +182,123 @@ export function SettingsView({ status }: SettingsViewProps) {
     setAuthUser(settings.auth.username);
   }, [settings]);
 
+  function resetProfileForm() {
+    setEditingProfileId(null);
+    setShowDirPicker(false);
+    setPickerPath("");
+    setPName("");
+    setPEnabled(true);
+    setPTransportKind("webdav");
+    setPWebDavUrl("https://");
+    setPWebDavUser("");
+    setPWebDavPass("");
+    setPSftpHost("");
+    setPSftpPort(22);
+    setPSftpUser("");
+    setPSftpPass("");
+    setPSftpKeyPath("");
+    setPSftpRoot("");
+    setPSourceKind("directory");
+    setPDirRoot("/");
+    setPSettleSecs(30);
+    setPQbitUrl("https://");
+    setPQbitUser("");
+    setPQbitPass("");
+    setPQbitFrom("/home/user/downloads");
+    setPQbitTo("downloads");
+    setPQbitTag("interseed-synced");
+    setPVerifierKind("size_only");
+    setPSshHost("");
+    setPSshUser("");
+    setPSshPass("");
+    setPSshKeyPath("");
+    setPStagingDir("/mnt/staging/interseed");
+    setPDestDir("/mnt/media/downloads");
+    setPArchivePolicy("keep_archives");
+    setPAutoExtract(true);
+    setPExcludes("**/Sample/**, *.exe, *.url");
+  }
+
+  function openCreateProfile() {
+    resetProfileForm();
+    setShowWizard(true);
+  }
+
+  function openEditProfile(p: Profile) {
+    resetProfileForm();
+    setEditingProfileId(p.id);
+    setPName(p.name);
+    setPEnabled(p.enabled);
+
+    const tc = p.transport_config;
+    if (tc.kind === "sftp") {
+      setPTransportKind("sftp");
+      setPSftpHost(String(tc.host ?? ""));
+      setPSftpPort(Number(tc.port ?? 22));
+      setPSftpUser(String(tc.username ?? ""));
+      setPSftpKeyPath(String(tc.private_key_path ?? ""));
+      setPSftpRoot(String(tc.root_dir ?? ""));
+    } else {
+      setPTransportKind("webdav");
+      setPWebDavUrl(String(tc.base_url ?? "https://"));
+      setPWebDavUser(String(tc.username ?? ""));
+    }
+
+    const sc = p.source_config;
+    if (sc.kind === "qbittorrent") {
+      setPSourceKind("qbittorrent");
+      setPQbitUrl(String(sc.base_url ?? "https://"));
+      setPQbitUser(String(sc.username ?? ""));
+      setPQbitFrom(String(sc.remote_path_from ?? ""));
+      setPQbitTo(String(sc.remote_path_to ?? ""));
+      setPQbitTag(String(sc.post_commit_tag ?? ""));
+    } else {
+      setPSourceKind("directory");
+      setPDirRoot(String(sc.remote_root ?? "/"));
+      setPSettleSecs(Number(sc.settle_window_secs ?? 30));
+    }
+
+    const vc = p.verifier_config;
+    if (vc.kind === "ssh_hash") {
+      setPVerifierKind("ssh_hash");
+      setPSshHost(String(vc.host ?? ""));
+      setPSshUser(String(vc.username ?? ""));
+      setPSshKeyPath(String(vc.private_key_path ?? ""));
+    } else {
+      setPVerifierKind("size_only");
+    }
+
+    setPStagingDir(p.staging_dir);
+    setPDestDir(p.destination_dir);
+    setPArchivePolicy(p.archive_policy);
+    setPAutoExtract(p.auto_extract);
+    setPExcludes(p.file_excludes.join(", "));
+    setShowWizard(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   const createProfileMut = useMutation({
     mutationFn: api.createProfile,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["profiles"] });
       qc.invalidateQueries({ queryKey: ["status"] });
       setShowWizard(false);
-      setPName("");
+      resetProfileForm();
       setNotice("Profile created (credentials encrypted at rest in SQLite).");
+    },
+    onError: (err: Error) => setNotice(`Error: ${err.message}`),
+  });
+
+  const updateProfileMut = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Record<string, unknown> }) =>
+      api.updateProfile(id, payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["profiles"] });
+      qc.invalidateQueries({ queryKey: ["items"] });
+      qc.invalidateQueries({ queryKey: ["status"] });
+      setShowWizard(false);
+      resetProfileForm();
+      setNotice("Profile updated.");
     },
     onError: (err: Error) => setNotice(`Error: ${err.message}`),
   });
@@ -148,7 +332,7 @@ export function SettingsView({ status }: SettingsViewProps) {
     onError: (err: Error) => setNotice(`Settings error: ${err.message}`),
   });
 
-  function handleCreateProfile(e: FormEvent) {
+  function handleSaveProfile(e: FormEvent) {
     e.preventDefault();
     const transport_config =
       pTransportKind === "webdav"
@@ -197,9 +381,9 @@ export function SettingsView({ status }: SettingsViewProps) {
             private_key_path: pSshKeyPath || null,
           };
 
-    createProfileMut.mutate({
+    const payload = {
       name: pName,
-      enabled: true,
+      enabled: pEnabled,
       source_config,
       transport_config,
       verifier_config,
@@ -211,7 +395,13 @@ export function SettingsView({ status }: SettingsViewProps) {
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean),
-    });
+    };
+
+    if (editingProfileId) {
+      updateProfileMut.mutate({ id: editingProfileId, payload });
+    } else {
+      createProfileMut.mutate(payload);
+    }
   }
 
   function addSchedule() {
@@ -255,473 +445,869 @@ export function SettingsView({ status }: SettingsViewProps) {
     }
   }
 
+  async function handleCopyApiKey(key: string) {
+    try {
+      await navigator.clipboard.writeText(key);
+      setCopiedKey(true);
+      setTimeout(() => setCopiedKey(false), 1800);
+    } catch {
+      setNotice("Could not copy API key to clipboard.");
+    }
+  }
+
   return (
-    <div className="space-y-8">
+    <div className="mx-auto max-w-4xl space-y-6">
+      {/* Mobile / narrow-viewport subpage switcher */}
+      <div className="flex flex-wrap gap-1.5 md:hidden">
+        {SETTINGS_SECTIONS.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            onClick={() => onSelectSection(s.id)}
+            className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+              section === s.id
+                ? "border-accent/40 bg-accent/12 text-accent-bright"
+                : "border-border-subtle bg-surface text-ink-muted hover:text-ink"
+            }`}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+
       {notice && (
-        <div className="flex items-center justify-between rounded-lg border border-sky-800/70 bg-sky-950/40 px-4 py-2.5 text-xs text-sky-200">
+        <div className="flex items-center justify-between rounded-md border border-accent/40 bg-accent/10 px-4 py-2.5 text-xs text-accent-bright">
           <span>{notice}</span>
           <button
             onClick={() => setNotice(null)}
-            className="text-sky-400 hover:text-sky-200"
+            className="text-ink-muted hover:text-ink"
           >
             Dismiss
           </button>
         </div>
       )}
 
-      {/* Diagnostics Banner */}
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-2">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-            <Wrench className="h-4 w-4 text-sky-400" /> Extraction Tools
-          </div>
-          <div className="flex flex-wrap gap-3 text-xs font-mono">
-            <span
-              className={`rounded-md border px-2.5 py-1 ${
-                status?.tools.unrar
-                  ? "border-emerald-800 bg-emerald-950/60 text-emerald-300"
-                  : "border-amber-800 bg-amber-950/60 text-amber-300"
-              }`}
-            >
-              unrar: {status?.tools.unrar ?? "not found"}
-            </span>
-            <span
-              className={`rounded-md border px-2.5 py-1 ${
-                status?.tools.seven_zip
-                  ? "border-emerald-800 bg-emerald-950/60 text-emerald-300"
-                  : "border-amber-800 bg-amber-950/60 text-amber-300"
-              }`}
-            >
-              7zz/7z: {status?.tools.seven_zip ?? "not found"}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-2">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-            <HardDrive className="h-4 w-4 text-sky-400" /> Storage & FUSE Guard
-          </div>
-          {status && status.disks.length > 0 ? (
-            <div className="space-y-1.5 text-xs font-mono">
-              {status.disks.map((d) => (
-                <div key={d.profile_id} className="flex items-center justify-between gap-2">
-                  <span className="truncate text-slate-300">
-                    {d.profile_name}
-                    {d.staging_is_fuse && (
-                      <span className="ml-1.5 rounded bg-amber-950 px-1.5 py-0.5 text-[10px] text-amber-300">
-                        FUSE STAGING!
-                      </span>
-                    )}
-                  </span>
-                  <span className="shrink-0 text-slate-400">
-                    stage: {formatBytes(d.staging_available_bytes)} · dest:{" "}
-                    {formatBytes(d.destination_available_bytes)}
-                  </span>
+      {/* Diagnostics Subpage */}
+      {section === "diagnostics" && (
+        <section className="space-y-4">
+          <SectionHeader
+            title="System & Diagnostics"
+            description="Verify host extraction binaries and inspect disk availability and FUSE mount status for each profile."
+          />
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Card className="p-5 space-y-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                  <Wrench className="h-3.5 w-3.5 text-accent-bright" /> Extraction Tools
                 </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-xs text-slate-500">Add a profile to inspect staging & destination mounts.</p>
-          )}
-        </div>
-      </section>
+                <p className="text-xs text-ink-dim">
+                  Host binaries used for auto-extracting RAR and 7z archives in staging.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2.5 text-xs font-mono">
+                <span
+                  className={`rounded-md border px-2.5 py-1 ${
+                    status?.tools.unrar
+                      ? "border-ok/40 bg-ok/12 text-ok-ink"
+                      : "border-warn/40 bg-warn/12 text-warn-ink"
+                  }`}
+                >
+                  unrar: {status?.tools.unrar ?? "not found"}
+                </span>
+                <span
+                  className={`rounded-md border px-2.5 py-1 ${
+                    status?.tools.seven_zip
+                      ? "border-ok/40 bg-ok/12 text-ok-ink"
+                      : "border-warn/40 bg-warn/12 text-warn-ink"
+                  }`}
+                >
+                  7zz/7z: {status?.tools.seven_zip ?? "not found"}
+                </span>
+              </div>
+            </Card>
 
-      {/* Profiles Section */}
+            <Card className="p-5 space-y-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                  <HardDrive className="h-3.5 w-3.5 text-accent-bright" /> Storage & FUSE Guard
+                </div>
+                <p className="text-xs text-ink-dim">
+                  Free space per profile. FUSE staging mounts are flagged because they slow
+                  multi-stream writes.
+                </p>
+              </div>
+              {status && status.disks.length > 0 ? (
+                <div className="space-y-1.5 text-xs font-mono">
+                  {status.disks.map((d) => (
+                    <div key={d.profile_id} className="flex items-center justify-between gap-2">
+                      <span className="truncate text-ink">
+                        {d.profile_name}
+                        {d.staging_is_fuse && (
+                          <span className="ml-1.5 rounded border border-warn/40 bg-warn/15 px-1.5 py-0.5 text-[10px] text-warn-ink">
+                            FUSE STAGING
+                          </span>
+                        )}
+                      </span>
+                      <span className="shrink-0 text-ink-muted">
+                        stage: {formatBytes(d.staging_available_bytes)} · dest:{" "}
+                        {formatBytes(d.destination_available_bytes)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-ink-dim">
+                  Add a profile to inspect staging & destination mounts.
+                </p>
+              )}
+            </Card>
+          </div>
+        </section>
+      )}
+
+      {/* Profiles Subpage */}
+      {section === "profiles" && (
       <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
-            Sync Profiles ({profiles.length})
-          </h2>
-          <button
-            onClick={() => setShowWizard((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-500"
-          >
-            <Plus className="h-4 w-4" /> Add Profile
-          </button>
-        </div>
+        <SectionHeader
+          title={`Sync Profiles (${profiles.length})`}
+          description="Each profile connects a remote seedbox transport and discovery source to local staging and destination paths."
+          right={
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                if (showWizard && !editingProfileId) {
+                  setShowWizard(false);
+                } else {
+                  openCreateProfile();
+                }
+              }}
+            >
+              <Plus className="h-3.5 w-3.5" />{" "}
+              {showWizard && !editingProfileId ? "Close Form" : "Add Profile"}
+            </Button>
+          }
+        />
 
         {showWizard && (
-          <form
-            onSubmit={handleCreateProfile}
-            className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/90 p-5"
-          >
-            <h3 className="text-sm font-semibold text-slate-100">New Sync Profile Wizard</h3>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-xs text-slate-400">Profile Name</label>
-                <input
-                  required
-                  value={pName}
-                  onChange={(e) => setPName(e.target.value)}
-                  placeholder="Ultra.cc TV"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
-                />
+          <Card className="p-6">
+            <form onSubmit={handleSaveProfile} className="space-y-6">
+              <div className="space-y-1 border-b border-border-subtle pb-4">
+                <h3 className="text-base font-semibold text-ink">
+                  {editingProfileId ? `Edit Sync Profile` : "New Sync Profile"}
+                </h3>
+                <p className="text-xs text-ink-muted">
+                  {editingProfileId
+                    ? "Update transport, discovery, storage, or post-processing settings. Leave password fields blank to keep existing saved credentials."
+                    : "Configure how interseed discovers remote items, downloads them over multiple streams, verifies integrity, and commits them locally."}
+                </p>
               </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-400">Transport</label>
-                <select
-                  value={pTransportKind}
-                  onChange={(e) => setPTransportKind(e.target.value as "webdav" | "sftp")}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
-                >
-                  <option value="webdav">WebDAV / HTTPS (Multi-Range)</option>
-                  <option value="sftp">Native SFTP (Pooled Pipelined)</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-400">Source Discovery</label>
-                <select
-                  value={pSourceKind}
-                  onChange={(e) =>
-                    setPSourceKind(e.target.value as "directory" | "qbittorrent")
-                  }
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
-                >
-                  <option value="directory">Remote Directory Scan</option>
-                  <option value="qbittorrent">qBittorrent Web API v2</option>
-                </select>
-              </div>
-            </div>
 
-            {pTransportKind === "webdav" ? (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">WebDAV Base URL</label>
-                  <input
-                    required
-                    value={pWebDavUrl}
-                    onChange={(e) => setPWebDavUrl(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">Username</label>
-                  <input
-                    value={pWebDavUser}
-                    onChange={(e) => setPWebDavUser(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">Password</label>
-                  <input
-                    type="password"
-                    value={pWebDavPass}
-                    onChange={(e) => setPWebDavPass(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">SFTP Host</label>
-                  <input
-                    required
-                    value={pSftpHost}
-                    onChange={(e) => setPSftpHost(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">Port / Username</label>
-                  <div className="flex gap-2">
-                    <input
-                      type="number"
-                      value={pSftpPort}
-                      onChange={(e) => setPSftpPort(Number(e.target.value))}
-                      className="w-20 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm"
-                    />
-                    <input
+              {/* 1. Identity */}
+              <FormSection
+                title="1. Profile Identity"
+                description="A recognizable name for this seedbox or library pipeline."
+                icon={<Tag className="h-3.5 w-3.5 text-accent-bright" />}
+              >
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 items-start">
+                  <Field
+                    label="Profile Name"
+                    hint="Shown in Activity, Remote Explorer, and Auto-Queue Rules."
+                  >
+                    <Input
                       required
-                      placeholder="username"
-                      value={pSftpUser}
-                      onChange={(e) => setPSftpUser(e.target.value)}
-                      className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                      value={pName}
+                      onChange={(e) => setPName(e.target.value)}
+                      placeholder="e.g. Ultra.cc TV"
                     />
+                  </Field>
+                  <div className="rounded-md border border-border-subtle bg-canvas/60 p-3.5 sm:mt-5">
+                    <label className="flex cursor-pointer items-start gap-3">
+                      <input
+                        type="checkbox"
+                        checked={pEnabled}
+                        onChange={(e) => setPEnabled(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 accent-accent"
+                      />
+                      <span className="space-y-0.5">
+                        <span className="block text-xs font-medium text-ink">
+                          Profile enabled
+                        </span>
+                        <span className="block text-[11px] text-ink-muted">
+                          Disabled profiles are skipped during scheduled polling.
+                        </span>
+                      </span>
+                    </label>
                   </div>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">Password (or Key Path below)</label>
-                  <input
-                    type="password"
-                    value={pSftpPass}
-                    onChange={(e) => setPSftpPass(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">Private Key Path</label>
-                  <input
-                    value={pSftpKeyPath}
-                    onChange={(e) => setPSftpKeyPath(e.target.value)}
-                    placeholder="/config/id_ed25519"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-mono"
-                  />
-                </div>
-                <div className="md:col-span-2">
-                  <label className="mb-1 block text-xs text-slate-400">SFTP Root Dir</label>
-                  <input
-                    value={pSftpRoot}
-                    onChange={(e) => setPSftpRoot(e.target.value)}
-                    placeholder="/home/user/downloads"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-mono"
-                  />
-                </div>
-              </div>
-            )}
+              </FormSection>
 
-            {pSourceKind === "directory" ? (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">Remote Root Directory</label>
-                  <input
-                    value={pDirRoot}
-                    onChange={(e) => setPDirRoot(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">Settle Window (seconds)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={pSettleSecs}
-                    onChange={(e) => setPSettleSecs(Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">qBittorrent URL</label>
-                  <input
-                    required
-                    value={pQbitUrl}
-                    onChange={(e) => setPQbitUrl(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">qBit Username</label>
-                  <input
-                    required
-                    value={pQbitUser}
-                    onChange={(e) => setPQbitUser(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">qBit Password</label>
-                  <input
-                    type="password"
-                    value={pQbitPass}
-                    onChange={(e) => setPQbitPass(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">Path Map From (qBit)</label>
-                  <input
-                    required
-                    value={pQbitFrom}
-                    onChange={(e) => setPQbitFrom(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">Path Map To (Transport)</label>
-                  <input
-                    required
-                    value={pQbitTo}
-                    onChange={(e) => setPQbitTo(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">Post-Commit Tag</label>
-                  <input
-                    value={pQbitTag}
-                    onChange={(e) => setPQbitTag(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-mono"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-xs text-slate-400">Integrity Verifier</label>
-                <select
-                  value={pVerifierKind}
-                  onChange={(e) =>
-                    setPVerifierKind(e.target.value as "size_only" | "ssh_hash")
-                  }
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
-                >
-                  <option value="size_only">Chunk Ledger + Size Check</option>
-                  <option value="ssh_hash">Remote SSH Hash (b3sum/xxhsum/sha256)</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-400">Local Staging Dir</label>
-                <input
-                  required
-                  value={pStagingDir}
-                  onChange={(e) => setPStagingDir(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-mono"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-400">Local Destination Dir</label>
-                <input
-                  required
-                  value={pDestDir}
-                  onChange={(e) => setPDestDir(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-mono"
-                />
-              </div>
-            </div>
-
-            {pVerifierKind === "ssh_hash" && (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-                <input
-                  required
-                  placeholder="SSH Host"
-                  value={pSshHost}
-                  onChange={(e) => setPSshHost(e.target.value)}
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-mono"
-                />
-                <input
-                  required
-                  placeholder="SSH Username"
-                  value={pSshUser}
-                  onChange={(e) => setPSshUser(e.target.value)}
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
-                />
-                <input
-                  type="password"
-                  placeholder="SSH Password"
-                  value={pSshPass}
-                  onChange={(e) => setPSshPass(e.target.value)}
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
-                />
-                <input
-                  placeholder="or Private Key Path"
-                  value={pSshKeyPath}
-                  onChange={(e) => setPSshKeyPath(e.target.value)}
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-mono"
-                />
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-xs text-slate-400">Archive Retention</label>
-                <select
-                  value={pArchivePolicy}
-                  onChange={(e) =>
-                    setPArchivePolicy(e.target.value as ArchiveRetentionPolicy)
-                  }
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
-                >
-                  <option value="keep_archives">Keep Archives (default)</option>
-                  <option value="discard_archives">Discard Archives After Extract</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-400">
-                  File Excludes (comma-separated globs)
-                </label>
-                <input
-                  value={pExcludes}
-                  onChange={(e) => setPExcludes(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-mono"
-                />
-              </div>
-              <div className="flex items-end pb-1">
-                <label className="inline-flex items-center gap-2 text-sm text-slate-200">
-                  <input
-                    type="checkbox"
-                    checked={pAutoExtract}
-                    onChange={(e) => setPAutoExtract(e.target.checked)}
-                    className="rounded border-slate-700"
-                  />
-                  Auto-extract archives in staging
-                </label>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowWizard(false)}
-                className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300"
+              {/* 2. Remote Transport */}
+              <FormSection
+                title="2. Remote Transport"
+                description="How file bytes are transferred from your remote server to local staging."
+                icon={<Globe className="h-3.5 w-3.5 text-accent-bright" />}
               >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={createProfileMut.isPending}
-                className="rounded-lg bg-sky-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-sky-500"
+                <div className="max-w-md">
+                  <Field
+                    label="Transport Protocol"
+                    hint={
+                      pTransportKind === "webdav"
+                        ? "Uses parallel HTTP Range requests — fastest when your seedbox exposes HTTPS/WebDAV."
+                        : "Uses pooled pipelined SFTP connections over SSH — ideal when WebDAV is unavailable."
+                    }
+                  >
+                    <Select
+                      className="w-full"
+                      value={pTransportKind}
+                      onChange={(e) =>
+                        setPTransportKind(e.target.value as "webdav" | "sftp")
+                      }
+                    >
+                      <option value="webdav">WebDAV / HTTPS (Multi-Range)</option>
+                      <option value="sftp">Native SFTP (Pooled Pipelined)</option>
+                    </Select>
+                  </Field>
+                </div>
+
+                {pTransportKind === "webdav" ? (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field
+                      label="WebDAV Base URL"
+                      hint="Root HTTPS endpoint of your WebDAV share (e.g. https://user.seedbox.tld/files)."
+                      className="sm:col-span-2"
+                    >
+                      <Input
+                        required
+                        className="font-mono"
+                        value={pWebDavUrl}
+                        onChange={(e) => setPWebDavUrl(e.target.value)}
+                        placeholder="https://user.seedbox.tld/files"
+                      />
+                    </Field>
+                    <Field
+                      label="Username"
+                      optional
+                      hint="HTTP Basic authentication username, if your endpoint requires login."
+                    >
+                      <Input
+                        value={pWebDavUser}
+                        onChange={(e) => setPWebDavUser(e.target.value)}
+                        autoComplete="username"
+                      />
+                    </Field>
+                    <Field
+                      label="Password"
+                      optional
+                      hint={
+                        editingProfileId
+                          ? "Leave blank to keep the existing saved password."
+                          : "Encrypted at rest in the local SQLite database."
+                      }
+                    >
+                      <Input
+                        type="password"
+                        value={pWebDavPass}
+                        onChange={(e) => setPWebDavPass(e.target.value)}
+                        placeholder={editingProfileId ? "•••••••• (unchanged)" : undefined}
+                        autoComplete="new-password"
+                      />
+                    </Field>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field
+                      label="SFTP Host"
+                      hint="Hostname or IP address of the remote SSH server."
+                    >
+                      <Input
+                        required
+                        className="font-mono"
+                        value={pSftpHost}
+                        onChange={(e) => setPSftpHost(e.target.value)}
+                        placeholder="box.seedbox.tld"
+                      />
+                    </Field>
+                    <Field label="SSH Port" hint="Usually 22 unless your host uses a custom port.">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={65535}
+                        className="font-mono"
+                        value={pSftpPort}
+                        onChange={(e) => setPSftpPort(Number(e.target.value))}
+                      />
+                    </Field>
+                    <Field label="Username" hint="Remote SSH account username.">
+                      <Input
+                        required
+                        value={pSftpUser}
+                        onChange={(e) => setPSftpUser(e.target.value)}
+                        placeholder="username"
+                      />
+                    </Field>
+                    <Field
+                      label="SFTP Root Directory"
+                      optional
+                      hint="Base remote folder that relative transport paths resolve against."
+                    >
+                      <Input
+                        className="font-mono"
+                        value={pSftpRoot}
+                        onChange={(e) => setPSftpRoot(e.target.value)}
+                        placeholder="/home/user/downloads"
+                      />
+                    </Field>
+                    <Field
+                      label="Password"
+                      optional
+                      hint={
+                        editingProfileId
+                          ? "Leave blank to keep the existing saved password."
+                          : "Leave blank if authenticating with an SSH private key."
+                      }
+                    >
+                      <Input
+                        type="password"
+                        value={pSftpPass}
+                        onChange={(e) => setPSftpPass(e.target.value)}
+                        placeholder={editingProfileId ? "•••••••• (unchanged)" : undefined}
+                        autoComplete="new-password"
+                      />
+                    </Field>
+                    <Field
+                      label="Private Key Path"
+                      optional
+                      hint="Local path on this host/container to an OpenSSH private key."
+                    >
+                      <Input
+                        className="font-mono"
+                        value={pSftpKeyPath}
+                        onChange={(e) => setPSftpKeyPath(e.target.value)}
+                        placeholder="/config/id_ed25519"
+                      />
+                    </Field>
+                  </div>
+                )}
+              </FormSection>
+
+              {/* 3. Source Discovery */}
+              <FormSection
+                title="3. Source Discovery"
+                description="How interseed detects new items ready to sync."
+                icon={<FolderSearch className="h-3.5 w-3.5 text-accent-bright" />}
               >
-                Create Profile
-              </button>
-            </div>
-          </form>
+                <div className="max-w-md">
+                  <Field
+                    label="Discovery Mode"
+                    hint={
+                      pSourceKind === "directory"
+                        ? "Polls a remote folder over your configured transport and discovers files/folders directly."
+                        : "Queries qBittorrent for completed torrents, preserving category, tags, and tracker metadata for rules."
+                    }
+                  >
+                    <Select
+                      className="w-full"
+                      value={pSourceKind}
+                      onChange={(e) =>
+                        setPSourceKind(e.target.value as "directory" | "qbittorrent")
+                      }
+                    >
+                      <option value="directory">Remote Directory Scan</option>
+                      <option value="qbittorrent">qBittorrent Web API v2</option>
+                    </Select>
+                  </Field>
+                </div>
+
+                {pSourceKind === "directory" ? (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <Field
+                        label="Remote Root Directory"
+                        hint="Each direct file or subfolder inside this folder becomes one syncable item (e.g. downloads/qbittorrent, not downloads)."
+                      >
+                        <div className="flex gap-2">
+                          <Input
+                            className="font-mono"
+                            value={pDirRoot}
+                            onChange={(e) => setPDirRoot(e.target.value)}
+                            placeholder="downloads/qbittorrent"
+                          />
+                          {editingProfileId && (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              className="shrink-0"
+                              onClick={() => {
+                                setPickerPath(pDirRoot.replace(/^\/+|\/+$/g, ""));
+                                setShowDirPicker((v) => !v);
+                              }}
+                            >
+                              <FolderOpen className="h-3.5 w-3.5" /> Browse
+                            </Button>
+                          )}
+                        </div>
+                      </Field>
+                      <Field
+                        label="Settle Window (seconds)"
+                        hint="Waits until a file's size and timestamp stop changing for this long before queuing, preventing partial grabs. Set to 0 for immediate discovery."
+                      >
+                        <Input
+                          type="number"
+                          min={0}
+                          value={pSettleSecs}
+                          onChange={(e) => setPSettleSecs(Number(e.target.value))}
+                        />
+                      </Field>
+                    </div>
+
+                    {showDirPicker && editingProfileId && (
+                      <div className="rounded-md border border-border-strong bg-canvas p-3.5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs font-mono text-ink">
+                            <Button
+                              type="button"
+                              variant="subtle"
+                              size="sm"
+                              disabled={!pickerPath}
+                              onClick={() => {
+                                const parts = pickerPath.split("/").filter(Boolean);
+                                parts.pop();
+                                setPickerPath(parts.join("/"));
+                              }}
+                            >
+                              <ArrowUp className="h-3 w-3" /> Up
+                            </Button>
+                            <span className="truncate text-ink-muted">
+                              /{pickerPath}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="primary"
+                              size="sm"
+                              onClick={() => {
+                                setPDirRoot(pickerPath || "/");
+                                setShowDirPicker(false);
+                              }}
+                            >
+                              Use This Folder
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="subtle"
+                              size="sm"
+                              onClick={() => setShowDirPicker(false)}
+                            >
+                              Close
+                            </Button>
+                          </div>
+                        </div>
+
+                        {pickerLoading ? (
+                          <p className="text-xs text-ink-dim">Listing folders…</p>
+                        ) : pickerError ? (
+                          <p className="text-xs text-err-ink">
+                            {pickerError instanceof Error
+                              ? pickerError.message
+                              : String(pickerError)}
+                          </p>
+                        ) : (
+                          <div className="max-h-48 overflow-y-auto rounded border border-border-subtle bg-surface divide-y divide-border-subtle">
+                            {(pickerData?.entries ?? []).filter((e) => e.is_dir)
+                              .length === 0 ? (
+                              <div className="px-3 py-3 text-xs text-ink-dim">
+                                No subfolders here (click &ldquo;Use This Folder&rdquo; to
+                                watch this path).
+                              </div>
+                            ) : (
+                              (pickerData?.entries ?? [])
+                                .filter((e) => e.is_dir)
+                                .map((dir) => {
+                                  const label =
+                                    dir.path.split("/").pop() ?? dir.path;
+                                  return (
+                                    <button
+                                      key={dir.path}
+                                      type="button"
+                                      onClick={() => setPickerPath(dir.path)}
+                                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-mono text-ink hover:bg-elevated"
+                                    >
+                                      <Folder className="h-3.5 w-3.5 shrink-0 text-accent-bright" />
+                                      <span className="truncate">{label}/</span>
+                                    </button>
+                                  );
+                                })
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field
+                      label="qBittorrent Web UI URL"
+                      hint="Base URL of your qBittorrent Web UI (without /api/v2)."
+                      className="sm:col-span-2"
+                    >
+                      <Input
+                        required
+                        className="font-mono"
+                        value={pQbitUrl}
+                        onChange={(e) => setPQbitUrl(e.target.value)}
+                        placeholder="https://user.seedbox.tld/qbittorrent"
+                      />
+                    </Field>
+                    <Field label="qBittorrent Username" hint="Web UI login username.">
+                      <Input
+                        required
+                        value={pQbitUser}
+                        onChange={(e) => setPQbitUser(e.target.value)}
+                      />
+                    </Field>
+                    <Field
+                      label="qBittorrent Password"
+                      optional={Boolean(editingProfileId)}
+                      hint={
+                        editingProfileId
+                          ? "Leave blank to keep the existing saved password."
+                          : "Web UI login password (encrypted at rest)."
+                      }
+                    >
+                      <Input
+                        type="password"
+                        value={pQbitPass}
+                        onChange={(e) => setPQbitPass(e.target.value)}
+                        placeholder={editingProfileId ? "•••••••• (unchanged)" : undefined}
+                        autoComplete="new-password"
+                      />
+                    </Field>
+                    <Field
+                      label="Path Map From (qBittorrent)"
+                      hint="Save path prefix reported by qBittorrent on the seedbox."
+                    >
+                      <Input
+                        required
+                        className="font-mono"
+                        value={pQbitFrom}
+                        onChange={(e) => setPQbitFrom(e.target.value)}
+                        placeholder="/home/user/downloads"
+                      />
+                    </Field>
+                    <Field
+                      label="Path Map To (Transport)"
+                      hint="Matching prefix as exposed by your WebDAV/SFTP transport."
+                    >
+                      <Input
+                        required
+                        className="font-mono"
+                        value={pQbitTo}
+                        onChange={(e) => setPQbitTo(e.target.value)}
+                        placeholder="downloads"
+                      />
+                    </Field>
+                    <Field
+                      label="Post-Commit Tag"
+                      optional
+                      hint="Tag added to the torrent in qBittorrent once verified and committed locally."
+                    >
+                      <Input
+                        className="font-mono"
+                        value={pQbitTag}
+                        onChange={(e) => setPQbitTag(e.target.value)}
+                        placeholder="interseed-synced"
+                      />
+                    </Field>
+                  </div>
+                )}
+              </FormSection>
+
+              {/* 4. Local Storage & Verification */}
+              <FormSection
+                title="4. Local Storage & Integrity Verification"
+                description="Where chunks are assembled locally, where finished items land, and how downloads are verified."
+                icon={<ShieldCheck className="h-3.5 w-3.5 text-accent-bright" />}
+              >
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field
+                    label="Local Staging Directory"
+                    hint="Use a fast local disk (SSD/NVMe, not FUSE) for multi-stream random writes and extraction."
+                  >
+                    <Input
+                      required
+                      className="font-mono"
+                      value={pStagingDir}
+                      onChange={(e) => setPStagingDir(e.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    label="Local Destination Directory"
+                    hint="Final path where verified items are atomically committed (e.g. your *arr import folder)."
+                  >
+                    <Input
+                      required
+                      className="font-mono"
+                      value={pDestDir}
+                      onChange={(e) => setPDestDir(e.target.value)}
+                    />
+                  </Field>
+                </div>
+
+                <div className="max-w-md">
+                  <Field
+                    label="Integrity Verifier"
+                    hint={
+                      pVerifierKind === "size_only"
+                        ? "Confirms every chunk offset in the ledger and exact final byte size."
+                        : "Runs b3sum, xxhsum, or sha256sum remotely over SSH and compares against the local file."
+                    }
+                  >
+                    <Select
+                      className="w-full"
+                      value={pVerifierKind}
+                      onChange={(e) =>
+                        setPVerifierKind(e.target.value as "size_only" | "ssh_hash")
+                      }
+                    >
+                      <option value="size_only">Chunk Ledger + Size Check</option>
+                      <option value="ssh_hash">
+                        Remote SSH Hash (b3sum / xxhsum / sha256)
+                      </option>
+                    </Select>
+                  </Field>
+                </div>
+
+                {pVerifierKind === "ssh_hash" && (
+                  <div className="rounded-md border border-border-subtle bg-canvas/70 p-4 space-y-3">
+                    <p className="text-xs font-medium text-ink">
+                      Remote SSH Hash Credentials
+                    </p>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <Field label="SSH Host" hint="Hostname used to invoke the remote hasher.">
+                        <Input
+                          required
+                          placeholder="box.seedbox.tld"
+                          className="font-mono"
+                          value={pSshHost}
+                          onChange={(e) => setPSshHost(e.target.value)}
+                        />
+                      </Field>
+                      <Field label="SSH Username">
+                        <Input
+                          required
+                          placeholder="username"
+                          value={pSshUser}
+                          onChange={(e) => setPSshUser(e.target.value)}
+                        />
+                      </Field>
+                      <Field
+                        label="SSH Password"
+                        optional
+                        hint={
+                          editingProfileId
+                            ? "Leave blank to keep the existing saved password."
+                            : undefined
+                        }
+                      >
+                        <Input
+                          type="password"
+                          placeholder={
+                            editingProfileId
+                              ? "•••••••• (unchanged)"
+                              : "Leave blank if using a key"
+                          }
+                          value={pSshPass}
+                          onChange={(e) => setPSshPass(e.target.value)}
+                          autoComplete="new-password"
+                        />
+                      </Field>
+                      <Field label="Private Key Path" optional>
+                        <Input
+                          placeholder="/config/id_ed25519"
+                          className="font-mono"
+                          value={pSshKeyPath}
+                          onChange={(e) => setPSshKeyPath(e.target.value)}
+                        />
+                      </Field>
+                    </div>
+                  </div>
+                )}
+              </FormSection>
+
+              {/* 5. Post-Processing & Filtering */}
+              <FormSection
+                title="5. Post-Processing & File Filtering"
+                description="Control archive extraction in staging and skip unwanted files before downloading."
+                icon={<Archive className="h-3.5 w-3.5 text-accent-bright" />}
+              >
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="rounded-md border border-border-subtle bg-canvas/60 p-3.5">
+                    <label className="flex cursor-pointer items-start gap-3">
+                      <input
+                        type="checkbox"
+                        checked={pAutoExtract}
+                        onChange={(e) => setPAutoExtract(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 accent-accent"
+                      />
+                      <span className="space-y-1">
+                        <span className="block text-xs font-medium text-ink">
+                          Auto-extract archives in staging
+                        </span>
+                        <span className="block text-[11px] leading-relaxed text-ink-muted">
+                          Automatically unpack RAR, ZIP, and 7z releases in staging before
+                          committing to the destination directory.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+
+                  <Field
+                    label="Archive Retention"
+                    hint={
+                      pAutoExtract
+                        ? "Decide whether original archive volumes are kept or deleted after a clean extract."
+                        : "Only applies when auto-extract is enabled."
+                    }
+                  >
+                    <Select
+                      className="w-full disabled:opacity-50"
+                      value={pArchivePolicy}
+                      disabled={!pAutoExtract}
+                      onChange={(e) =>
+                        setPArchivePolicy(e.target.value as ArchiveRetentionPolicy)
+                      }
+                    >
+                      <option value="keep_archives">Keep Archives (default)</option>
+                      <option value="discard_archives">
+                        Discard Archives After Extract
+                      </option>
+                    </Select>
+                  </Field>
+
+                  <Field
+                    label="File Excludes"
+                    optional
+                    hint="Comma-separated glob patterns to skip during download (e.g. **/Sample/**, *.exe, *.url)."
+                    className="sm:col-span-2"
+                  >
+                    <Input
+                      className="font-mono"
+                      value={pExcludes}
+                      onChange={(e) => setPExcludes(e.target.value)}
+                    />
+                  </Field>
+                </div>
+              </FormSection>
+
+              <div className="flex items-center justify-end gap-2.5 border-t border-border-subtle pt-4">
+                <Button
+                  type="button"
+                  variant="subtle"
+                  onClick={() => {
+                    setShowWizard(false);
+                    resetProfileForm();
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={createProfileMut.isPending || updateProfileMut.isPending}
+                >
+                  {editingProfileId ? "Save Changes" : "Create Profile"}
+                </Button>
+              </div>
+            </form>
+          </Card>
         )}
 
         <div className="space-y-3">
+          {profiles.length === 0 && !showWizard && (
+            <Card className="p-6 text-center">
+              <p className="text-sm text-ink-muted">No sync profiles configured yet.</p>
+              <p className="mt-1 text-xs text-ink-dim">
+                Click <span className="text-ink">Add Profile</span> above to connect your
+                first seedbox transport and local destination.
+              </p>
+            </Card>
+          )}
           {profiles.map((p) => {
             const probe = testResults[p.id];
+            const isEditing = editingProfileId === p.id && showWizard;
             return (
-              <div
+              <Card
                 key={p.id}
-                className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-2.5"
+                className={`p-4 space-y-2.5 transition-colors ${
+                  isEditing ? "border-accent/60" : ""
+                }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-slate-100">{p.name}</span>
-                      <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] font-mono text-sky-300">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-ink">{p.name}</span>
+                      {!p.enabled && (
+                        <span className="rounded border border-border-strong bg-canvas px-1.5 py-0.5 text-[10px] font-mono uppercase text-ink-dim">
+                          Disabled
+                        </span>
+                      )}
+                      <span className="rounded bg-accent/12 px-2 py-0.5 text-[11px] font-mono text-accent-bright">
                         {String(p.transport_config.kind ?? "unknown")}
                       </span>
-                      <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] font-mono text-slate-300">
+                      <span className="rounded bg-elevated px-2 py-0.5 text-[11px] font-mono text-ink-muted">
                         {String(p.source_config.kind ?? "unknown")}
                       </span>
-                      <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] font-mono text-slate-400">
+                      <span className="rounded bg-elevated px-2 py-0.5 text-[11px] font-mono text-ink-dim">
                         {String(p.verifier_config.kind ?? "size_only")}
                       </span>
                     </div>
-                    <p className="mt-1 text-xs font-mono text-slate-400">
+                    <p className="mt-1 text-xs font-mono text-ink-muted">
                       staging: {p.staging_dir} → dest: {p.destination_dir}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => openEditProfile(p)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" /> Edit
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
                       onClick={() => testProfileMut.mutate(p.id)}
                       disabled={testProfileMut.isPending}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-sky-700 bg-sky-950/60 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-900/60"
                     >
-                      <Wifi className="h-3.5 w-3.5" /> Test Connection & Probe
-                    </button>
-                    <button
-                      onClick={() => deleteProfileMut.mutate(p.id)}
-                      className="rounded-lg border border-rose-900 bg-rose-950/40 p-1.5 text-rose-400 hover:bg-rose-900/50"
+                      <Wifi className="h-3.5 w-3.5 text-accent-bright" /> Test Connection
+                      & Probe
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => {
+                        if (editingProfileId === p.id) {
+                          setShowWizard(false);
+                          resetProfileForm();
+                        }
+                        deleteProfileMut.mutate(p.id);
+                      }}
                       title="Delete Profile"
                     >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
                   </div>
                 </div>
 
                 {probe && (
-                  <div className="rounded-lg border border-slate-800 bg-slate-950/80 p-3 text-xs font-mono space-y-1">
+                  <div className="rounded-md border border-border-subtle bg-canvas p-3 text-xs font-mono space-y-1">
                     <div className="flex flex-wrap items-center gap-3">
                       <span
                         className={`inline-flex items-center gap-1 ${
-                          probe.transport_ok ? "text-emerald-400" : "text-rose-400"
+                          probe.transport_ok ? "text-ok-ink" : "text-err-ink"
                         }`}
                       >
                         {probe.transport_ok ? (
@@ -733,192 +1319,259 @@ export function SettingsView({ status }: SettingsViewProps) {
                       </span>
                       {probe.probe && (
                         <>
-                          <span className="text-slate-300">
-                            206 Range: {probe.probe.supports_range ? "Yes" : "No"}
+                          <span className="text-ink-muted">
+                            206 Range:{" "}
+                            <span
+                              className={
+                                probe.probe.range_supported
+                                  ? "text-ok-ink"
+                                  : "text-warn-ink"
+                              }
+                            >
+                              {probe.probe.range_supported ? "Yes" : "No"}
+                            </span>
                           </span>
-                          <span className="text-slate-300">
-                            Latency: {probe.probe.latency_ms}ms
+                          <span className="text-ink-muted">
+                            Latency:{" "}
+                            <span className="text-ink">{probe.probe.latency_ms}ms</span>
                           </span>
                         </>
                       )}
                       {probe.ssh_hasher_detected && (
-                        <span className="text-emerald-400">
+                        <span className="text-ok-ink">
                           SSH Hasher: {probe.ssh_hasher_detected}
                         </span>
                       )}
                       {probe.ssh_hasher_error && (
-                        <span className="text-rose-400">
+                        <span className="text-err-ink">
                           SSH Hasher: {probe.ssh_hasher_error}
                         </span>
                       )}
                       {probe.staging_is_fuse && (
-                        <span className="text-amber-400">⚠ Staging is FUSE</span>
+                        <span className="text-accent-bright">⚠ Staging is FUSE</span>
                       )}
                     </div>
                   </div>
                 )}
-              </div>
+              </Card>
             );
           })}
         </div>
       </section>
+      )}
 
-      {/* Global Concurrency & Bandwidth Scheduler */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
-            Global Concurrency & Bandwidth Scheduler
-          </h2>
-          <button
-            onClick={addSchedule}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
+      {/* Global Concurrency & Bandwidth Scheduler Subpage */}
+      {section === "bandwidth" && (
+      <Card className="p-6 space-y-6">
+        <SectionHeader
+          title="Global Concurrency & Bandwidth Scheduler"
+          description="Tune total parallel download connections, fallback bandwidth limits, and time-of-day throttling windows."
+        />
+
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+          <Field
+            label="Global Stream Cap"
+            hint="Hard ceiling on simultaneous HTTP/SFTP streams across all active files (1–64)."
           >
-            <Plus className="h-3.5 w-3.5" /> Add Schedule Window
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-xs text-slate-400">
-              Global Stream Cap (Hard Ceiling)
-            </label>
-            <input
+            <Input
               type="number"
               min={1}
               max={64}
+              className="font-mono"
               value={maxStreams}
               onChange={(e) => setMaxStreams(Number(e.target.value))}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-400">
-              Default Rate Limit (MiB/s, 0 = Unlimited)
-            </label>
-            <input
+          </Field>
+          <Field
+            label="Default Rate Limit (MiB/s)"
+            hint="Applied whenever no schedule window is active. Set to 0 for unlimited."
+          >
+            <Input
               type="number"
               min={0}
+              className="font-mono"
               value={defaultBwMbps}
               onChange={(e) => setDefaultBwMbps(Number(e.target.value))}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-400">
-              Discovery Poll Interval (seconds)
-            </label>
-            <input
+          </Field>
+          <Field
+            label="Discovery Poll Interval (sec)"
+            hint="How often sources are checked for newly completed items (minimum 5s)."
+          >
+            <Input
               type="number"
               min={5}
+              className="font-mono"
               value={pollSecs}
               onChange={(e) => setPollSecs(Number(e.target.value))}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
             />
-          </div>
+          </Field>
         </div>
 
-        {schedules.length > 0 && (
-          <div className="space-y-2">
-            {schedules.map((s, idx) => (
-              <div
-                key={s.id}
-                className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs"
-              >
-                <input
-                  value={s.name}
-                  onChange={(e) => {
-                    const copy = [...schedules];
-                    copy[idx] = { ...s, name: e.target.value };
-                    setSchedules(copy);
-                  }}
-                  className="w-36 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
-                />
-                <div className="flex gap-1">
-                  {DAY_LABELS.map((day, bit) => {
-                    const active = (s.days_of_week_mask & (1 << bit)) !== 0;
-                    return (
-                      <button
-                        type="button"
-                        key={day}
-                        onClick={() => {
+        {/* Bandwidth Schedule Windows */}
+        <div className="space-y-3 border-t border-border-subtle pt-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold text-ink">
+                Scheduled Bandwidth Windows
+              </h3>
+              <p className="text-xs text-ink-muted">
+                Override the default rate limit during specific days and hours (e.g. cap
+                during evening streaming hours).
+              </p>
+            </div>
+            <Button variant="secondary" size="sm" onClick={addSchedule}>
+              <Plus className="h-3.5 w-3.5" /> Add Schedule Window
+            </Button>
+          </div>
+
+          {schedules.length === 0 ? (
+            <div className="rounded-md border border-dashed border-border-subtle bg-canvas/50 px-4 py-4 text-xs text-ink-dim">
+              No schedule windows configured. Transfers will use the default rate limit
+              at all times.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {schedules.map((s, idx) => (
+                <div
+                  key={s.id}
+                  className="rounded-md border border-border-subtle bg-canvas p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex-1 max-w-xs">
+                      <label className="mb-1 block text-[11px] text-ink-muted">
+                        Window Name
+                      </label>
+                      <Input
+                        value={s.name}
+                        onChange={(e) => {
                           const copy = [...schedules];
-                          copy[idx] = {
-                            ...s,
-                            days_of_week_mask: s.days_of_week_mask ^ (1 << bit),
-                          };
+                          copy[idx] = { ...s, name: e.target.value };
                           setSchedules(copy);
                         }}
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                          active
-                            ? "bg-sky-600 text-white"
-                            : "bg-slate-800 text-slate-400"
-                        }`}
-                      >
-                        {day}
-                      </button>
-                    );
-                  })}
-                </div>
-                <input
-                  type="time"
-                  value={formatMinutes(s.start_minute)}
-                  onChange={(e) => {
-                    const copy = [...schedules];
-                    copy[idx] = {
-                      ...s,
-                      start_minute: parseTimeToMinutes(e.target.value),
-                    };
-                    setSchedules(copy);
-                  }}
-                  className="rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono"
-                />
-                <span className="text-slate-500">to</span>
-                <input
-                  type="time"
-                  value={formatMinutes(s.end_minute)}
-                  onChange={(e) => {
-                    const copy = [...schedules];
-                    copy[idx] = {
-                      ...s,
-                      end_minute: parseTimeToMinutes(e.target.value),
-                    };
-                    setSchedules(copy);
-                  }}
-                  className="rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  value={Math.round(s.max_bytes_per_sec / (1024 * 1024))}
-                  onChange={(e) => {
-                    const copy = [...schedules];
-                    copy[idx] = {
-                      ...s,
-                      max_bytes_per_sec: Number(e.target.value) * 1024 * 1024,
-                    };
-                    setSchedules(copy);
-                  }}
-                  className="w-20 rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono"
-                  title="MiB/s"
-                />
-                <span className="text-slate-400">
-                  MiB/s ({formatRate(s.max_bytes_per_sec)})
-                </span>
-                <button
-                  onClick={() =>
-                    setSchedules(schedules.filter((x) => x.id !== s.id))
-                  }
-                  className="ml-auto text-rose-400 hover:text-rose-300"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+                        placeholder="Prime Time Limit"
+                        className="py-1 text-xs"
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      onClick={() =>
+                        setSchedules(schedules.filter((x) => x.id !== s.id))
+                      }
+                      title="Remove Schedule Window"
+                      className="self-end"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
 
-        <div className="flex justify-end">
-          <button
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] text-ink-muted">
+                        Active Days
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {DAY_LABELS.map((day, bit) => {
+                          const active = (s.days_of_week_mask & (1 << bit)) !== 0;
+                          return (
+                            <button
+                              type="button"
+                              key={day}
+                              onClick={() => {
+                                const copy = [...schedules];
+                                copy[idx] = {
+                                  ...s,
+                                  days_of_week_mask: s.days_of_week_mask ^ (1 << bit),
+                                };
+                                setSchedules(copy);
+                              }}
+                              className={`rounded px-2 py-1 text-[11px] font-semibold transition ${
+                                active
+                                  ? "bg-accent text-on-accent"
+                                  : "bg-elevated text-ink-muted hover:text-ink"
+                              }`}
+                            >
+                              {day}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] text-ink-muted">
+                        Time Window (local server time)
+                      </span>
+                      <div className="flex items-center gap-2 text-xs">
+                        <input
+                          type="time"
+                          value={formatMinutes(s.start_minute)}
+                          onChange={(e) => {
+                            const copy = [...schedules];
+                            copy[idx] = {
+                              ...s,
+                              start_minute: parseTimeToMinutes(e.target.value),
+                            };
+                            setSchedules(copy);
+                          }}
+                          className="rounded-md border border-border-strong bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
+                        />
+                        <span className="text-ink-dim">to</span>
+                        <input
+                          type="time"
+                          value={formatMinutes(s.end_minute)}
+                          onChange={(e) => {
+                            const copy = [...schedules];
+                            copy[idx] = {
+                              ...s,
+                              end_minute: parseTimeToMinutes(e.target.value),
+                            };
+                            setSchedules(copy);
+                          }}
+                          className="rounded-md border border-border-strong bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] text-ink-muted">
+                        Speed Cap (MiB/s, 0 = Unlimited)
+                      </span>
+                      <div className="flex items-center gap-2 text-xs">
+                        <input
+                          type="number"
+                          min={0}
+                          value={Math.round(s.max_bytes_per_sec / (1024 * 1024))}
+                          onChange={(e) => {
+                            const copy = [...schedules];
+                            copy[idx] = {
+                              ...s,
+                              max_bytes_per_sec: Number(e.target.value) * 1024 * 1024,
+                            };
+                            setSchedules(copy);
+                          }}
+                          className="w-24 rounded-md border border-border-strong bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
+                        />
+                        <span className="font-mono text-ink-muted">
+                          {s.max_bytes_per_sec === 0
+                            ? "Unlimited"
+                            : formatRate(s.max_bytes_per_sec)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex justify-end border-t border-border-subtle pt-4">
+          <Button
+            variant="primary"
+            disabled={saveSettingsMut.isPending}
             onClick={() =>
               saveSettingsMut.mutate({
                 global: {
@@ -933,110 +1586,157 @@ export function SettingsView({ status }: SettingsViewProps) {
                 bandwidth_schedules: schedules,
               })
             }
-            className="rounded-lg bg-sky-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-sky-500"
           >
             Save Concurrency & Schedules
-          </button>
+          </Button>
         </div>
-      </section>
+      </Card>
+      )}
 
-      {/* Security & Backup */}
-      <section className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
-          <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-slate-300">
-            <Shield className="h-4 w-4 text-sky-400" /> UI Authentication (*arr-style)
+      {/* Security & Backup Subpage */}
+      {section === "security" && (
+      <section className="space-y-6">
+        <Card className="p-6 space-y-5">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+              <Shield className="h-4 w-4 text-accent-bright" /> UI Authentication
+            </div>
+            <p className="text-xs text-ink-dim leading-relaxed">
+              Control access to the web UI and API. Choose None only when protected by a
+              trusted LAN or reverse proxy.
+            </p>
           </div>
 
-          <div className="space-y-3">
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Auth Mode</label>
-              <select
+          <div className="space-y-4">
+            <Field
+              label="Authentication Mode"
+              hint={
+                authMode === "none"
+                  ? "Anyone who can reach this port can view and modify interseed."
+                  : "Requires a username/password session cookie or X-Api-Key header."
+              }
+            >
+              <Select
+                className="w-full"
                 value={authMode}
                 onChange={(e) => setAuthMode(e.target.value as AuthMode)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
               >
                 <option value="none">None (Trusted LAN / Reverse Proxy)</option>
                 <option value="forms">Forms Login (Argon2id + API Key)</option>
-              </select>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="mb-1 block text-xs text-slate-400">Username</label>
-                <input
-                  value={authUser}
-                  onChange={(e) => setAuthUser(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
-                />
+              </Select>
+            </Field>
+
+            {authMode === "forms" && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Username" hint="Admin account for web sign-in.">
+                  <Input
+                    value={authUser}
+                    onChange={(e) => setAuthUser(e.target.value)}
+                    autoComplete="username"
+                  />
+                </Field>
+                <Field
+                  label="New Password"
+                  optional={settings?.auth.has_password}
+                  hint={
+                    settings?.auth.has_password
+                      ? "Leave blank to keep the existing password."
+                      : "Stored hashed with Argon2id."
+                  }
+                >
+                  <Input
+                    type="password"
+                    value={authNewPass}
+                    onChange={(e) => setAuthNewPass(e.target.value)}
+                    autoComplete="new-password"
+                  />
+                </Field>
               </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-400">
-                  New Password {settings?.auth.has_password ? "(leave blank to keep)" : ""}
-                </label>
-                <input
-                  type="password"
-                  value={authNewPass}
-                  onChange={(e) => setAuthNewPass(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
-                />
-              </div>
-            </div>
+            )}
 
             {settings?.auth.api_key && (
-              <div className="rounded-lg border border-slate-800 bg-slate-950 p-2.5 text-xs">
-                <div className="flex items-center justify-between text-slate-400">
-                  <span className="inline-flex items-center gap-1">
-                    <KeyRound className="h-3.5 w-3.5" /> API Key (X-Api-Key)
+              <div className="rounded-md border border-border-subtle bg-canvas p-3 text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-ink-muted">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+                    <KeyRound className="h-3.5 w-3.5 text-accent-bright" /> API Key
+                    <span className="font-mono text-[11px] text-ink-dim">
+                      (X-Api-Key)
+                    </span>
                   </span>
-                  <button
-                    onClick={() =>
-                      saveSettingsMut.mutate({
-                        auth: { mode: authMode, rotate_api_key: true },
-                      })
-                    }
-                    className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300"
-                  >
-                    <RefreshCw className="h-3 w-3" /> Rotate
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyApiKey(settings.auth.api_key)}
+                      className="inline-flex items-center gap-1 text-ink-muted hover:text-ink"
+                    >
+                      {copiedKey ? (
+                        <>
+                          <Check className="h-3 w-3 text-ok" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" /> Copy
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        saveSettingsMut.mutate({
+                          auth: { mode: authMode, rotate_api_key: true },
+                        })
+                      }
+                      className="inline-flex items-center gap-1 text-accent-bright hover:underline"
+                    >
+                      <RefreshCw className="h-3 w-3" /> Rotate
+                    </button>
+                  </div>
                 </div>
-                <p className="mt-1 truncate font-mono text-slate-200">
-                  {settings.auth.api_key}
+                <p className="truncate font-mono text-ink">{settings.auth.api_key}</p>
+                <p className="text-[11px] text-ink-dim">
+                  Pass in the <code className="text-ink-muted">X-Api-Key</code> header for
+                  scripts and headless automation.
                 </p>
               </div>
             )}
 
-            <button
-              onClick={() =>
-                saveSettingsMut.mutate({
-                  auth: {
-                    mode: authMode,
-                    username: authUser,
-                    new_password: authNewPass || undefined,
-                  },
-                })
-              }
-              className="rounded-lg bg-sky-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-sky-500"
-            >
-              Update Auth Settings
-            </button>
+            <div className="pt-1">
+              <Button
+                variant="primary"
+                disabled={saveSettingsMut.isPending}
+                onClick={() =>
+                  saveSettingsMut.mutate({
+                    auth: {
+                      mode: authMode,
+                      username: authUser,
+                      new_password: authNewPass || undefined,
+                    },
+                  })
+                }
+              >
+                Update Auth Settings
+              </Button>
+            </div>
           </div>
-        </div>
+        </Card>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
-            Config Backup (JSON Export / Import)
-          </h2>
-          <p className="text-xs text-slate-400">
-            Export global settings, bandwidth schedules, profiles, and auto-queue rules as
-            JSON. Passwords and SSH keys are automatically redacted on export.
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <button
-              onClick={handleExport}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-700"
-            >
+        <Card className="p-6 flex flex-col justify-between space-y-5">
+          <div className="space-y-3">
+            <SectionHeader
+              title="Config Backup (JSON Export / Import)"
+              description="Port or back up your configuration between hosts."
+            />
+            <p className="text-xs text-ink-muted leading-relaxed">
+              Export global settings, bandwidth schedules, sync profiles, and auto-queue
+              rules as JSON. Passwords and SSH private keys are automatically redacted on
+              export so backups can be safely stored.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3 border-t border-border-subtle pt-4">
+            <Button variant="secondary" onClick={handleExport}>
               <Download className="h-4 w-4" /> Export JSON
-            </button>
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-sky-700 bg-sky-950/60 px-3.5 py-2 text-sm text-sky-200 hover:bg-sky-900/60">
+            </Button>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-accent/45 bg-accent/12 px-3.5 py-1.5 text-sm font-medium text-accent-bright transition hover:bg-accent/20">
               <Upload className="h-4 w-4" /> Import JSON
               <input
                 type="file"
@@ -1049,8 +1749,9 @@ export function SettingsView({ status }: SettingsViewProps) {
               />
             </label>
           </div>
-        </div>
+        </Card>
       </section>
+      )}
     </div>
   );
 }

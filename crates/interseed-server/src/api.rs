@@ -1,3 +1,4 @@
+use std::collections::{HashSet, VecDeque};
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -12,12 +13,16 @@ use axum::{Json, Router};
 use chrono::Utc;
 use futures_core::Stream;
 use interseed_core::{
-    ArchiveRetentionPolicy, BandwidthSchedule, ChunkRecord, EventLevel, FileTask, Item, ItemState,
-    ProbeReport, Profile, QueueRuleActionKind, QueueRuleRecord, SchedulerStatus, TransferError,
+    ArchiveRetentionPolicy, BandwidthSchedule, ChunkRecord, EventLevel, FileTask, Item,
+    ItemMetadata, ItemState, NewDiscoveredItem, NewFileTask, ProbeReport, Profile,
+    QueueRuleActionKind, QueueRuleRecord, RemoteEntry, SchedulerStatus, TransferError,
     TransferEvent,
 };
 use interseed_postproc::{ToolAvailability, available_bytes, detect_tools, is_fuse_fs};
-use interseed_source::{DiscoveredItem, QueueRule, QueueRuleEngine, RuleAction, RuleEvaluation, RuleMatcher};
+use interseed_source::{
+    DiscoveredItem, FileExcludeFilter, QueueRule, QueueRuleEngine, RemoteFileSpec, RuleAction,
+    RuleEvaluation, RuleMatcher,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tower_http::cors::{Any, CorsLayer};
@@ -31,6 +36,7 @@ use crate::auth::{
 use crate::config::{
     GlobalSettings, build_ssh_hasher, build_transport, merge_redacted_secrets, redact_json_str,
 };
+use crate::pipeline::{DEFAULT_CHUNK_SIZE, SMALL_FILE_THRESHOLD};
 use crate::scheduler_loop::{commit_item_as_is, retry_extract_item, run_profile_scan};
 use crate::state::AppState;
 
@@ -134,6 +140,8 @@ pub fn build_router(state: AppState, dev_cors: bool) -> Router {
         )
         .route("/profiles/{id}/test", post(post_profile_test))
         .route("/profiles/{id}/scan", post(post_profile_scan))
+        .route("/profiles/{id}/browse", get(get_profile_browse))
+        .route("/profiles/{id}/browse/queue", post(post_profile_browse_queue))
         // Queue Rules
         .route(
             "/profiles/{id}/rules",
@@ -780,6 +788,39 @@ async fn put_profile(
     };
 
     state.store().update_profile(&updated).await?;
+
+    // If the profile's discovery kind or watched remote_root changed, prune stale
+    // unacted (`discovered` / `ignored`) items while preserving queued, active,
+    // paused, failed, and committed history.
+    let source_scope = |v: &Value| -> (String, String) {
+        let kind = v
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let root = v
+            .get("remote_root")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .trim_matches('/')
+            .to_string();
+        (kind, root)
+    };
+    if source_scope(&existing_source) != source_scope(&merged_source) {
+        let pruned = state
+            .store()
+            .prune_unacted_items_for_profile(&updated.id)
+            .await?;
+        if pruned > 0 {
+            tracing::info!(
+                profile = %updated.name,
+                pruned,
+                "pruned stale discovered/ignored items after source root change"
+            );
+        }
+    }
+
     Ok(Json(RedactedProfileDto::from(&updated)))
 }
 
@@ -882,6 +923,203 @@ async fn post_profile_scan(
         auto_queued: summary.auto_queued,
         ignored: summary.ignored,
     }))
+}
+
+#[derive(Deserialize, Default)]
+struct BrowseQuery {
+    path: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ProfileBrowseResponse {
+    profile_id: String,
+    path: String,
+    entries: Vec<RemoteEntry>,
+}
+
+async fn get_profile_browse(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Query(query): Query<BrowseQuery>,
+) -> ApiResult<Json<ProfileBrowseResponse>> {
+    let profile = state
+        .store()
+        .get_profile(&id)
+        .await?
+        .ok_or_else(|| ApiError::not_found(format!("profile {id} not found")))?;
+
+    let transport = build_transport(&profile)?;
+    let norm_path = query
+        .path
+        .unwrap_or_default()
+        .trim()
+        .trim_matches('/')
+        .to_string();
+
+    let mut entries = transport.list_dir(&norm_path).await?;
+    entries.retain(|e| {
+        let ep = e.path.trim_matches('/');
+        !ep.is_empty() && ep != norm_path
+    });
+    entries.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.path.to_lowercase().cmp(&b.path.to_lowercase()))
+    });
+
+    Ok(Json(ProfileBrowseResponse {
+        profile_id: id,
+        path: norm_path,
+        entries,
+    }))
+}
+
+#[derive(Deserialize)]
+struct BrowseQueueRequest {
+    path: String,
+    #[serde(default)]
+    is_dir: bool,
+}
+
+async fn post_profile_browse_queue(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(req): Json<BrowseQueueRequest>,
+) -> ApiResult<Json<Item>> {
+    let profile = state
+        .store()
+        .get_profile(&id)
+        .await?
+        .ok_or_else(|| ApiError::not_found(format!("profile {id} not found")))?;
+
+    let norm_path = req.path.trim().trim_matches('/').to_string();
+    if norm_path.is_empty() {
+        return Err(ApiError::bad_request("cannot queue empty remote path"));
+    }
+
+    let transport = build_transport(&profile)?;
+    let name = norm_path
+        .rsplit('/')
+        .next()
+        .unwrap_or(&norm_path)
+        .to_string();
+
+    let mut raw_files = Vec::new();
+    let mut latest_mtime = None;
+
+    if req.is_dir {
+        let prefix = format!("{norm_path}/");
+        let mut queue = VecDeque::new();
+        let mut visited = HashSet::new();
+        queue.push_back(norm_path.clone());
+        visited.insert(norm_path.clone());
+
+        while let Some(dir) = queue.pop_front() {
+            let entries = match transport.list_dir(&dir).await {
+                Ok(e) => e,
+                Err(err) => {
+                    tracing::warn!(dir = %dir, error = %err, "skipping unreadable dir while queuing browsed folder");
+                    continue;
+                }
+            };
+            for entry in entries {
+                let ep = entry.path.trim_matches('/').to_string();
+                if ep.is_empty() || ep == dir {
+                    continue;
+                }
+                if entry.is_dir {
+                    if visited.insert(ep.clone()) {
+                        queue.push_back(ep);
+                    }
+                } else {
+                    let rel = ep
+                        .strip_prefix(&prefix)
+                        .unwrap_or_else(|| ep.rsplit('/').next().unwrap_or(&ep))
+                        .to_string();
+                    if let Some(mt) = entry.modified_at {
+                        latest_mtime = Some(match latest_mtime {
+                            Some(prev) => std::cmp::max(prev, mt),
+                            None => mt,
+                        });
+                    }
+                    raw_files.push(RemoteFileSpec {
+                        relative_path: rel,
+                        remote_path: ep,
+                        size: entry.size,
+                        modified_at: entry.modified_at,
+                        etag: entry.etag,
+                    });
+                }
+            }
+        }
+        raw_files.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
+    } else {
+        let st = transport.stat(&norm_path).await?;
+        latest_mtime = st.modified_at;
+        raw_files.push(RemoteFileSpec {
+            relative_path: name.clone(),
+            remote_path: norm_path.clone(),
+            size: st.size,
+            modified_at: st.modified_at,
+            etag: st.etag,
+        });
+    }
+
+    let exclude_filter = FileExcludeFilter::new(&profile.file_excludes)?;
+    let filtered_files = exclude_filter.filter_files(&raw_files);
+    let total_size: u64 = filtered_files.iter().map(|f| f.size).sum();
+
+    let (item, inserted) = state
+        .store()
+        .upsert_discovered_item(&NewDiscoveredItem {
+            profile_id: profile.id.clone(),
+            external_id: norm_path.clone(),
+            name,
+            remote_root: norm_path,
+            total_size,
+            metadata: ItemMetadata {
+                remote_mtime: latest_mtime,
+                ..Default::default()
+            },
+        })
+        .await?;
+
+    if inserted {
+        let default_chunk_size = profile.chunk_size_bytes.unwrap_or(DEFAULT_CHUNK_SIZE);
+        let new_tasks: Vec<NewFileTask> = filtered_files
+            .iter()
+            .map(|f| {
+                let chunk_size = if f.size <= SMALL_FILE_THRESHOLD {
+                    f.size.max(1)
+                } else {
+                    default_chunk_size
+                };
+                NewFileTask {
+                    relative_path: f.relative_path.clone(),
+                    remote_path: f.remote_path.clone(),
+                    size: f.size,
+                    remote_mtime: f.modified_at,
+                    remote_etag: f.etag.clone(),
+                    chunk_size,
+                }
+            })
+            .collect();
+        state.store().create_file_tasks(&item.id, &new_tasks).await?;
+    }
+
+    state
+        .store()
+        .transition_item_state(&item.id, ItemState::Queued, None)
+        .await?;
+    state.trigger_scheduler();
+
+    let updated = state
+        .store()
+        .get_item(&item.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found(format!("item {} not found", item.id)))?;
+
+    Ok(Json(updated))
 }
 
 // -----------------------------------------------------------------------------

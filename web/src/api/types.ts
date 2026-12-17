@@ -165,12 +165,13 @@ export interface ProfileTestResponse {
   profile_id: string;
   transport_ok: boolean;
   probe: {
-    protocol: string;
-    supports_range: boolean;
-    supports_listing: boolean;
-    server_header?: string | null;
+    transport_kind: string;
+    reachable: boolean;
+    auth_ok: boolean;
+    range_supported: boolean;
+    server_banner?: string | null;
     latency_ms: number;
-    details?: string | null;
+    details: string[];
   } | null;
   transport_error: string | null;
   ssh_hasher_detected: string | null;
@@ -178,6 +179,20 @@ export interface ProfileTestResponse {
   staging_is_fuse: boolean;
   staging_available_bytes: number | null;
   destination_available_bytes: number | null;
+}
+
+export interface RemoteEntry {
+  path: string;
+  is_dir: boolean;
+  size: number;
+  modified_at?: string | null;
+  etag?: string | null;
+}
+
+export interface ProfileBrowseResponse {
+  profile_id: string;
+  path: string;
+  entries: RemoteEntry[];
 }
 
 export interface RuleMatcher {

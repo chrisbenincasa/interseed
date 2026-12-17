@@ -39,14 +39,14 @@ export function formatRelativeTime(iso: string): string {
 }
 
 export const STATE_BADGE: Record<ItemState, string> = {
-  discovered: "bg-slate-800 text-slate-300 border-slate-700",
-  ignored: "bg-zinc-900 text-zinc-500 border-zinc-800",
-  queued: "bg-indigo-950/70 text-indigo-300 border-indigo-800/70",
-  downloading: "bg-sky-950/70 text-sky-300 border-sky-700/80",
-  verifying: "bg-cyan-950/70 text-cyan-300 border-cyan-700/80",
-  extracting: "bg-amber-950/70 text-amber-300 border-amber-700/80",
-  committing: "bg-violet-950/70 text-violet-300 border-violet-700/80",
-  committed: "bg-emerald-950/70 text-emerald-300 border-emerald-800/80",
-  paused: "bg-yellow-950/60 text-yellow-300 border-yellow-800/70",
-  failed: "bg-rose-950/70 text-rose-300 border-rose-800/80",
+  discovered: "bg-elevated text-ink-muted border-border-strong",
+  ignored: "bg-canvas text-ink-dim border-border-subtle",
+  queued: "bg-accent/12 text-accent-bright border-accent/35",
+  downloading: "bg-active/12 text-active-ink border-active/40",
+  verifying: "bg-ok/10 text-ok-ink border-ok/35",
+  extracting: "bg-warn/15 text-warn-ink border-warn/45",
+  committing: "bg-ok/10 text-ok-ink border-ok/35",
+  committed: "bg-ok/12 text-ok-ink border-ok/40",
+  paused: "bg-elevated text-warn-ink border-warn/35",
+  failed: "bg-err/12 text-err-ink border-err/40",
 };

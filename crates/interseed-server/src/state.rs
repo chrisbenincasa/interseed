@@ -1,11 +1,13 @@
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use chrono::{DateTime, Utc};
 use interseed_core::{
-    BandwidthLimiter, ItemState, SchedulerStatus, Store, StreamBudget, TransferError,
-    TransferResult,
+    BandwidthLimiter, ItemState, Profile, SchedulerStatus, Store, StreamBudget, TransferError,
+    TransferResult, Transport,
 };
+use interseed_source::Source;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, broadcast};
 
@@ -90,6 +92,7 @@ struct AppStateInner {
     auth: Arc<AuthManager>,
     telemetry: Arc<TelemetryHub>,
     scan_trigger: Arc<Notify>,
+    source_cache: RwLock<HashMap<String, (DateTime<Utc>, Arc<dyn Source>)>>,
 }
 
 /// Shared application state injected into Axum routes and the background scheduler.
@@ -132,8 +135,39 @@ impl AppState {
                 auth,
                 telemetry: Arc::new(TelemetryHub::new()),
                 scan_trigger: Arc::new(Notify::new()),
+                source_cache: RwLock::new(HashMap::new()),
             }),
         })
+    }
+
+    /// Return a cached [`Source`] for `profile` (preserving stateful trackers like
+    /// `DirectorySource`'s settle window across polls), rebuilding if the profile was updated.
+    pub fn get_or_build_source(
+        &self,
+        profile: &Profile,
+        transport: Arc<dyn Transport>,
+    ) -> TransferResult<Arc<dyn Source>> {
+        {
+            let guard = self
+                .inner
+                .source_cache
+                .read()
+                .unwrap_or_else(|e| e.into_inner());
+            if let Some((cached_updated_at, source)) = guard.get(&profile.id)
+                && *cached_updated_at == profile.updated_at
+            {
+                return Ok(source.clone());
+            }
+        }
+
+        let built = crate::config::build_source(profile, transport)?;
+        let mut guard = self
+            .inner
+            .source_cache
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        guard.insert(profile.id.clone(), (profile.updated_at, built.clone()));
+        Ok(built)
     }
 
     pub fn store(&self) -> &Store {

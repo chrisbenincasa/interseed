@@ -1709,6 +1709,7 @@ dependencies = [
  "async-trait",
  "axum",
  "chrono",
+ "futures-util",
  "globset",
  "interseed-core",
  "regex",

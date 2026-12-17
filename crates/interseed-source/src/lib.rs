@@ -58,6 +58,22 @@ pub trait Source: Send + Sync {
     /// Poll the upstream source and return ready [`DiscoveredItem`]s.
     async fn discover(&self) -> TransferResult<Vec<DiscoveredItem>>;
 
+    /// Stream ready [`DiscoveredItem`]s as they are discovered.
+    ///
+    /// Sources that walk remote directories override this to emit each item as soon
+    /// as it finishes enumerating so the UI can display items incrementally.
+    async fn discover_streaming(
+        &self,
+        tx: tokio::sync::mpsc::Sender<DiscoveredItem>,
+    ) -> TransferResult<()> {
+        for item in self.discover().await? {
+            if tx.send(item).await.is_err() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// Optional callback invoked once an [`Item`] has been atomically committed
     /// (e.g. adding a post-sync tag in qBittorrent).
     async fn on_committed(&self, _item: &Item) -> TransferResult<()> {

@@ -6,9 +6,10 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use futures_util::stream::{self, StreamExt};
 use interseed_core::{ItemMetadata, RemoteEntry, TransferError, TransferResult, Transport};
 use serde::{Deserialize, Serialize};
-use tracing::debug;
+use tracing::{debug, warn};
 
 use crate::{DiscoveredItem, RemoteFileSpec, Source};
 
@@ -87,7 +88,17 @@ impl DirectorySource {
         let prefix = format!("{item_root}/");
 
         while let Some(dir_path) = queue.pop_front() {
-            let entries = self.transport.list_dir(&dir_path).await?;
+            let entries = match self.transport.list_dir(&dir_path).await {
+                Ok(entries) => entries,
+                Err(err) => {
+                    warn!(
+                        dir = %dir_path,
+                        error = %err,
+                        "skipping unreadable subdirectory during scan"
+                    );
+                    continue;
+                }
+            };
             for entry in entries {
                 let norm = normalize_remote_path(&entry.path);
                 if norm.is_empty() || norm == dir_path {
@@ -160,69 +171,125 @@ impl Source for DirectorySource {
     }
 
     async fn discover(&self) -> TransferResult<Vec<DiscoveredItem>> {
-        let top_entries = self.transport.list_dir(&self.remote_root).await?;
-        let mut candidates = Vec::with_capacity(top_entries.len());
-
-        for entry in top_entries {
-            if let Some(item) = self.build_item_from_entry(entry).await? {
-                candidates.push(item);
+        let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+        let discover_fut = self.discover_streaming(tx);
+        let collect_fut = async move {
+            let mut items = Vec::new();
+            while let Some(item) = rx.recv().await {
+                items.push(item);
             }
-        }
-
-        candidates.sort_by(|a, b| a.external_id.cmp(&b.external_id));
-
-        let Some(window) = self.settle_window else {
-            return Ok(candidates);
+            items
         };
+        let (res, mut items) = tokio::join!(discover_fut, collect_fut);
+        res?;
+        items.sort_by(|a, b| a.external_id.cmp(&b.external_id));
+        Ok(items)
+    }
 
-        let now = Instant::now();
-        let mut tracker = self
-            .settle_tracker
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+    async fn discover_streaming(
+        &self,
+        tx: tokio::sync::mpsc::Sender<DiscoveredItem>,
+    ) -> TransferResult<()> {
+        let top_entries = self.transport.list_dir(&self.remote_root).await?;
+        let mut seen_ids = HashSet::with_capacity(top_entries.len());
 
-        let mut seen_ids = HashSet::with_capacity(candidates.len());
-        let mut settled = Vec::with_capacity(candidates.len());
+        let mut entry_stream = stream::iter(top_entries)
+            .map(|entry| async move {
+                let entry_path = entry.path.clone();
+                match self.build_item_from_entry(entry).await {
+                    Ok(opt) => opt,
+                    Err(err) => {
+                        warn!(
+                            entry = %entry_path,
+                            error = %err,
+                            "skipping unreadable entry during directory scan"
+                        );
+                        None
+                    }
+                }
+            })
+            .buffer_unordered(8);
 
-        for item in candidates {
+        while let Some(maybe_item) = entry_stream.next().await {
+            let Some(item) = maybe_item else {
+                continue;
+            };
             seen_ids.insert(item.external_id.clone());
-            let mtime = item.metadata.remote_mtime;
 
-            match tracker.get_mut(&item.external_id) {
-                Some(rec) if rec.total_size == item.total_size && rec.latest_mtime == mtime => {
-                    if now.duration_since(rec.first_seen_stable_at) >= window {
-                        settled.push(item);
+            let ready = match self.settle_window {
+                None => true,
+                Some(window) if window.is_zero() => true,
+                Some(window) => {
+                    let mtime = item.metadata.remote_mtime;
+                    // If the remote server reports a modification time already older than
+                    // the settle window, the item is already stable — emit immediately on
+                    // first scan instead of making the user wait for a second poll.
+                    let already_settled_by_mtime = mtime
+                        .and_then(|mt| {
+                            chrono::Duration::from_std(window)
+                                .ok()
+                                .map(|w| Utc::now().signed_duration_since(mt) >= w)
+                        })
+                        .unwrap_or(false);
+
+                    if already_settled_by_mtime {
+                        true
                     } else {
-                        debug!(
-                            external_id = %item.external_id,
-                            "item still within directory settle window"
-                        );
+                        let now = Instant::now();
+                        let mut tracker = self
+                            .settle_tracker
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        match tracker.get_mut(&item.external_id) {
+                            Some(rec)
+                                if rec.total_size == item.total_size
+                                    && rec.latest_mtime == mtime =>
+                            {
+                                if now.duration_since(rec.first_seen_stable_at) >= window {
+                                    true
+                                } else {
+                                    debug!(
+                                        external_id = %item.external_id,
+                                        "item still within directory settle window"
+                                    );
+                                    false
+                                }
+                            }
+                            _ => {
+                                tracker.insert(
+                                    item.external_id.clone(),
+                                    SettleRecord {
+                                        total_size: item.total_size,
+                                        latest_mtime: mtime,
+                                        first_seen_stable_at: now,
+                                    },
+                                );
+                                debug!(
+                                    external_id = %item.external_id,
+                                    size = item.total_size,
+                                    "tracking freshly modified item for directory settle window"
+                                );
+                                false
+                            }
+                        }
                     }
                 }
-                _ => {
-                    tracker.insert(
-                        item.external_id.clone(),
-                        SettleRecord {
-                            total_size: item.total_size,
-                            latest_mtime: mtime,
-                            first_seen_stable_at: now,
-                        },
-                    );
-                    if window.is_zero() {
-                        settled.push(item);
-                    } else {
-                        debug!(
-                            external_id = %item.external_id,
-                            size = item.total_size,
-                            "tracking item for directory settle window"
-                        );
-                    }
-                }
+            };
+
+            if ready && tx.send(item).await.is_err() {
+                break;
             }
         }
 
-        tracker.retain(|id, _| seen_ids.contains(id));
-        Ok(settled)
+        if self.settle_window.is_some() {
+            let mut tracker = self
+                .settle_tracker
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            tracker.retain(|id, _| seen_ids.contains(id));
+        }
+
+        Ok(())
     }
 }
 
@@ -414,7 +481,7 @@ mod tests {
     #[tokio::test]
     async fn settle_window_holds_growing_items_until_stable() {
         let transport = Arc::new(MockTransport::new(true));
-        let t1 = Utc.with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap();
+        let recent = Utc::now();
 
         transport.set_dir(
             "incoming",
@@ -422,7 +489,7 @@ mod tests {
                 path: "incoming/Growing.mkv".into(),
                 is_dir: false,
                 size: 1000,
-                modified_at: Some(t1),
+                modified_at: Some(recent),
                 etag: None,
             }],
         );
@@ -431,19 +498,20 @@ mod tests {
             DirectorySource::new(transport.clone(), "incoming", Some(Duration::from_millis(60)))
                 .unwrap();
 
-        // Poll 1: first seen -> held back
+        // Poll 1: freshly modified -> held back
         let first = source.discover().await.unwrap();
         assert!(first.is_empty());
 
         // Size grows before window elapses -> timer resets
         tokio::time::sleep(Duration::from_millis(35)).await;
+        let recent2 = Utc::now();
         transport.set_dir(
             "incoming",
             vec![RemoteEntry {
                 path: "incoming/Growing.mkv".into(),
                 is_dir: false,
                 size: 2000,
-                modified_at: Some(t1),
+                modified_at: Some(recent2),
                 etag: None,
             }],
         );
@@ -461,5 +529,30 @@ mod tests {
         assert_eq!(fourth.len(), 1);
         assert_eq!(fourth[0].external_id, "incoming/Growing.mkv");
         assert_eq!(fourth[0].total_size, 2000);
+    }
+
+    #[tokio::test]
+    async fn settle_window_emits_already_old_items_immediately() {
+        let transport = Arc::new(MockTransport::new(true));
+        let old = Utc::now() - chrono::Duration::hours(2);
+
+        transport.set_dir(
+            "incoming",
+            vec![RemoteEntry {
+                path: "incoming/OldRelease.mkv".into(),
+                is_dir: false,
+                size: 5000,
+                modified_at: Some(old),
+                etag: None,
+            }],
+        );
+
+        let source =
+            DirectorySource::new(transport, "incoming", Some(Duration::from_secs(30))).unwrap();
+
+        // Already older than 30s -> emitted on first scan!
+        let items = source.discover().await.unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].external_id, "incoming/OldRelease.mkv");
     }
 }

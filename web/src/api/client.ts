@@ -5,6 +5,7 @@ import type {
   Item,
   ItemChunksResponse,
   Profile,
+  ProfileBrowseResponse,
   ProfileTestResponse,
   QueueRule,
   RuleEvaluation,
@@ -13,9 +14,14 @@ import type {
   TransferEvent,
 } from "./types";
 
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(
+  /\/+$/,
+  ""
+);
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    credentials: "same-origin",
+  const res = await fetch(`${API_BASE}${path}`, {
+    credentials: API_BASE ? "include" : "same-origin",
     headers: {
       "Content-Type": "application/json",
       ...(init?.headers ?? {}),
@@ -109,6 +115,15 @@ export const api = {
       `/api/v1/profiles/${id}/scan`,
       { method: "POST" }
     ),
+  browseProfile: (id: string, path = "") => {
+    const qs = path ? `?path=${encodeURIComponent(path)}` : "";
+    return request<ProfileBrowseResponse>(`/api/v1/profiles/${id}/browse${qs}`);
+  },
+  queueRemotePath: (id: string, path: string, is_dir: boolean) =>
+    request<Item>(`/api/v1/profiles/${id}/browse/queue`, {
+      method: "POST",
+      body: JSON.stringify({ path, is_dir }),
+    }),
 
   // Rules
   getRules: (profileId: string) =>

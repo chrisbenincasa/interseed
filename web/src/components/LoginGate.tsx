@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { Lock } from "lucide-react";
 import { api } from "../api/client";
+import { SeedEmblem } from "./ui/Logo";
+import { Button, Input } from "./ui/primitives";
 
 interface LoginGateProps {
   onSuccess: () => void;
@@ -27,60 +28,61 @@ export function LoginGate({ onSuccess }: LoginGateProps) {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-950 p-4">
+    <div className="flex min-h-screen items-center justify-center bg-canvas p-4">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-sm space-y-5 rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl"
+        className="w-full max-w-sm space-y-5 rounded-xl border border-border-subtle bg-surface p-6 shadow-2xl"
       >
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
-            <Lock className="h-5 w-5" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-accent/30 bg-accent/12 text-accent-bright">
+            <SeedEmblem className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold text-slate-100">interseed</h1>
-            <p className="text-xs text-slate-400">Sign in to continue</p>
+            <h1 className="text-base font-semibold tracking-tight text-ink">
+              interseed
+            </h1>
+            <p className="text-xs text-ink-muted">Sign in to continue</p>
           </div>
         </div>
 
         {error && (
-          <div className="rounded-lg border border-rose-800 bg-rose-950/60 px-3 py-2 text-xs text-rose-300">
+          <div className="rounded-md border border-err/40 bg-err/12 px-3 py-2 text-xs text-err-ink">
             {error}
           </div>
         )}
 
         <div className="space-y-3">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">
+            <label className="mb-1 block text-xs font-medium text-ink-muted">
               Username
             </label>
-            <input
+            <Input
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-500"
               autoFocus
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">
+            <label className="mb-1 block text-xs font-medium text-ink-muted">
               Password
             </label>
-            <input
+            <Input
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-500"
             />
           </div>
         </div>
 
-        <button
+        <Button
           type="submit"
+          variant="primary"
           disabled={submitting}
-          className="w-full rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-500 disabled:opacity-50"
+          className="w-full py-2"
         >
           {submitting ? "Signing in..." : "Sign In"}
-        </button>
+        </Button>
       </form>
     </div>
   );

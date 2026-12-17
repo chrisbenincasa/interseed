@@ -13,8 +13,8 @@ use interseed_postproc::{
 use interseed_source::{FileExcludeFilter, QueueRuleEngine, RuleAction, Source};
 use tracing::{info, warn};
 
-const DEFAULT_CHUNK_SIZE: u64 = 8 * 1024 * 1024;
-const SMALL_FILE_THRESHOLD: u64 = 16 * 1024 * 1024;
+pub(crate) const DEFAULT_CHUNK_SIZE: u64 = 8 * 1024 * 1024;
+pub(crate) const SMALL_FILE_THRESHOLD: u64 = 16 * 1024 * 1024;
 
 /// Configuration for [`SyncPipeline`].
 #[derive(Debug, Clone)]
@@ -82,14 +82,19 @@ impl SyncPipeline {
         }
     }
 
-    /// Run one full discovery + rule-routing pass for `profile`.
+    /// Run one full discovery + rule-routing pass for `profile`, persisting each
+    /// discovered item as soon as it arrives so the UI updates incrementally.
     pub async fn poll_and_route(&self, profile: &Profile) -> TransferResult<PipelineRunSummary> {
-        let mut summary = PipelineRunSummary::default();
-        let discovered = self.source.discover().await?;
         let exclude_filter = FileExcludeFilter::new(&profile.file_excludes)?;
         let default_chunk_size = profile.chunk_size_bytes.unwrap_or(DEFAULT_CHUNK_SIZE);
 
-        for cand in discovered {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(32);
+        let source = self.source.clone();
+        let producer = tokio::spawn(async move { source.discover_streaming(tx).await });
+
+        let mut summary = PipelineRunSummary::default();
+
+        while let Some(cand) = rx.recv().await {
             let filtered_files = exclude_filter.filter_files(&cand.files);
             let total_size: u64 = filtered_files.iter().map(|f| f.size).sum();
 
@@ -161,7 +166,13 @@ impl SyncPipeline {
             }
         }
 
-        Ok(summary)
+        match producer.await {
+            Ok(Ok(())) => Ok(summary),
+            Ok(Err(err)) => Err(err),
+            Err(join_err) => Err(TransferError::Protocol(format!(
+                "discovery task failed: {join_err}"
+            ))),
+        }
     }
 
     /// Process all currently `Queued` items for `profile` sequentially.

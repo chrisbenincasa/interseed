@@ -285,6 +285,20 @@ impl Store {
         Ok(res.rows_affected() > 0)
     }
 
+    /// Delete unacted (`discovered` or `ignored`) items for a profile — e.g. when
+    /// a profile's watched `remote_root` or discovery source changes — while
+    /// preserving all queued, active, paused, failed, and committed items.
+    pub async fn prune_unacted_items_for_profile(&self, profile_id: &str) -> TransferResult<u64> {
+        let res = sqlx::query(
+            "DELETE FROM items WHERE profile_id = ? AND state IN ('discovered', 'ignored')",
+        )
+        .bind(profile_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| db_err("prune_unacted_items_for_profile", e))?;
+        Ok(res.rows_affected())
+    }
+
     fn row_to_profile(&self, row: &sqlx::sqlite::SqliteRow) -> TransferResult<Profile> {
         let source_raw: String = row.get("source_config_json");
         let transport_raw: String = row.get("transport_config_json");

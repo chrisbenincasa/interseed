@@ -6,8 +6,10 @@
 /web/node_modules/
 /web/dist/
 /web/.vite/
+*.tsbuildinfo
 
 # Local runtime state & secrets
+/data/
 *.db
 *.db-shm
 *.db-wal

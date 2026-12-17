@@ -1,5 +1,6 @@
 import type { TelemetryPoint } from "../hooks/useLiveTelemetry";
 import { formatRate } from "../lib/format";
+import { Card } from "./ui/primitives";
 
 interface ThroughputChartProps {
   points: TelemetryPoint[];
@@ -13,12 +14,9 @@ export function ThroughputChart({
   limitBytesPerSec,
 }: ThroughputChartProps) {
   const width = 640;
-  const height = 110;
-  const maxVal = Math.max(
-    1024 * 1024,
-    limitBytesPerSec,
-    ...points.map((p) => p.bytesPerSec)
-  );
+  const height = 118;
+  const peak = Math.max(0, ...points.map((p) => p.bytesPerSec));
+  const maxVal = Math.max(1024 * 1024, limitBytesPerSec * 1.15, peak * 1.15);
 
   const padded =
     points.length >= 2
@@ -30,7 +28,7 @@ export function ThroughputChart({
 
   const coords = padded.map((p, i) => {
     const x = (i / (padded.length - 1)) * width;
-    const y = height - Math.min(1, p.bytesPerSec / maxVal) * (height - 12) - 4;
+    const y = height - Math.min(1, p.bytesPerSec / maxVal) * (height - 14) - 4;
     return [x, y] as const;
   });
 
@@ -39,22 +37,31 @@ export function ThroughputChart({
     .join(" ");
   const areaPath = `${linePath} L${width},${height} L0,${height} Z`;
 
+  const limitY =
+    limitBytesPerSec > 0
+      ? height - Math.min(1, limitBytesPerSec / maxVal) * (height - 14) - 4
+      : null;
+
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-      <div className="mb-2 flex items-center justify-between">
+    <Card className="p-4">
+      <div className="mb-3 flex items-start justify-between gap-4">
         <div>
-          <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
             Live Aggregate Throughput
           </p>
-          <p className="mt-0.5 text-2xl font-semibold font-mono text-sky-400">
+          <p className="mt-1 text-2xl font-semibold font-mono tracking-tight text-accent-bright">
             {formatRate(currentRate)}
           </p>
         </div>
-        <div className="text-right text-xs font-mono text-slate-400">
-          <div>Peak: {formatRate(Math.max(0, ...points.map((p) => p.bytesPerSec)))}</div>
+        <div className="text-right text-xs font-mono text-ink-muted space-y-0.5">
           <div>
-            Limit:{" "}
-            {limitBytesPerSec > 0 ? formatRate(limitBytesPerSec) : "Unlimited"}
+            Peak <span className="text-ink">{formatRate(peak)}</span>
+          </div>
+          <div>
+            Limit{" "}
+            <span className={limitBytesPerSec > 0 ? "text-accent-bright" : "text-ink"}>
+              {limitBytesPerSec > 0 ? formatRate(limitBytesPerSec) : "Unlimited"}
+            </span>
           </div>
         </div>
       </div>
@@ -65,20 +72,49 @@ export function ThroughputChart({
         preserveAspectRatio="none"
       >
         <defs>
-          <linearGradient id="throughputFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.35" />
-            <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.02" />
+          <linearGradient id="canopyAmberFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--color-accent)" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="var(--color-accent)" stopOpacity="0.02" />
           </linearGradient>
         </defs>
-        <path d={areaPath} fill="url(#throughputFill)" />
+
+        {/* Subtle hairline horizontal gridlines */}
+        {[0.25, 0.5, 0.75].map((ratio) => (
+          <line
+            key={ratio}
+            x1="0"
+            x2={width}
+            y1={height * ratio}
+            y2={height * ratio}
+            stroke="var(--color-border-subtle)"
+            strokeWidth="1"
+            strokeDasharray="3 4"
+          />
+        ))}
+
+        {/* Optional bandwidth schedule limit ceiling */}
+        {limitY !== null && (
+          <line
+            x1="0"
+            x2={width}
+            y1={limitY}
+            y2={limitY}
+            stroke="var(--color-accent-bright)"
+            strokeOpacity="0.6"
+            strokeWidth="1.25"
+            strokeDasharray="5 4"
+          />
+        )}
+
+        <path d={areaPath} fill="url(#canopyAmberFill)" />
         <path
           d={linePath}
           fill="none"
-          stroke="#38bdf8"
+          stroke="var(--color-accent-bright)"
           strokeWidth="2"
           strokeLinejoin="round"
         />
       </svg>
-    </div>
+    </Card>
   );
 }
