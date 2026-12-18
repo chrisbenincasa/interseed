@@ -7,7 +7,7 @@
 <p><b>A modern, corruption-proof, high-throughput seedbox-to-homelab file synchronizer written in Rust.</b></p>
 
 <p>
-  <a href="https://chrisbenincasa.github.io/interseed/">Docs</a>
+  <a href="https://interseed.dev/">Docs</a>
   &nbsp;•&nbsp;
   <a href="#quick-start">Quick Start</a>
   &nbsp;•&nbsp;
@@ -21,7 +21,7 @@
 <p>
   <a href="https://github.com/chrisbenincasa/interseed/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/chrisbenincasa/interseed/ci.yml?style=flat&logo=github&label=CI&color=f59e0b" alt="CI Status" /></a>
   <a href="https://github.com/chrisbenincasa/interseed/pkgs/container/interseed"><img src="https://img.shields.io/badge/ghcr.io-interseed-f59e0b?style=flat&logo=docker&logoColor=white" alt="Docker Image" /></a>
-  <a href="https://chrisbenincasa.github.io/interseed/"><img src="https://img.shields.io/badge/docs-MkDocs_Material-10b981?style=flat&logo=materialformkdocs&logoColor=white" alt="Documentation" /></a>
+  <a href="https://interseed.dev/"><img src="https://img.shields.io/badge/docs-MkDocs_Material-10b981?style=flat&logo=materialformkdocs&logoColor=white" alt="Documentation" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=flat" alt="License" /></a>
 </p>
 

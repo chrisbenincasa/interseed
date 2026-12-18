@@ -3,7 +3,7 @@ site_description: A modern, corruption-proof, high-throughput seedbox-to-homelab
 repo_name: chrisbenincasa/interseed
 repo_url: https://github.com/chrisbenincasa/interseed
 edit_uri: edit/main/docs/
-site_url: https://chrisbenincasa.github.io/interseed/
+site_url: https://interseed.dev/
 
 theme:
   name: material

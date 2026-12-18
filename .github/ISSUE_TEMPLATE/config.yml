@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/chrisbenincasa/interseed/security/advisories/new
     about: Report security vulnerabilities privately via GitHub Security Advisories.
   - name: Documentation
-    url: https://chrisbenincasa.github.io/interseed/
+    url: https://interseed.dev/
     about: Read the interseed setup, configuration, and architecture docs.
