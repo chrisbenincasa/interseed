@@ -1,0 +1,25 @@
+# Build outputs & dependencies
+target/
+web/node_modules/
+web/dist/
+web/.vite/
+
+# Local runtime state & secrets
+data/
+bench-out/
+.env
+.env.*
+*.db
+*.db-shm
+*.db-wal
+*.interseed.part
+
+# Docs, VCS & editor files
+.git/
+.github/
+docs/
+site/
+.DS_Store
+.idea/
+.vscode/
+*.swp

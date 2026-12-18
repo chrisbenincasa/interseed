@@ -1,0 +1,26 @@
+services:
+  interseed:
+    image: ghcr.io/chrisbenincasa/interseed:latest
+    # To build locally instead of pulling from GHCR, uncomment:
+    # build:
+    #   context: ..
+    #   dockerfile: docker/Dockerfile
+    container_name: interseed
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - TZ=America/New_York
+      - INTERSEED_DATA_DIR=/config
+      - INTERSEED_HOST=0.0.0.0
+      - INTERSEED_PORT=8080
+      - RUST_LOG=interseed_server=info,interseed_core=info
+    volumes:
+      # Persistent SQLite database (interseed.db) and encryption key (secret.key)
+      - ./config:/config
+      # Fast local native disk / NVMe staging (avoid FUSE/mergerfs for staging)
+      - /mnt/nvme/interseed-staging:/staging
+      # Final atomic commit destination watched by Sonarr / Radarr
+      - /mnt/media/downloads/complete:/downloads
+      # Optional: mount known_hosts / SSH private keys read-only for SFTP or SSH hashing
+      # - ~/.ssh:/home/interseed/.ssh:ro

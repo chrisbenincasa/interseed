@@ -18,8 +18,9 @@
 !.env.example
 *.interseed.part
 
-# Benchmark scratch outputs
+# Benchmark scratch outputs & docs build
 /bench-out/
+/site/
 
 # Editors / OS
 .DS_Store

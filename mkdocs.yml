@@ -1,0 +1,106 @@
+site_name: interseed
+site_description: A modern, corruption-proof, high-throughput seedbox-to-homelab file synchronizer written in Rust.
+repo_name: chrisbenincasa/interseed
+repo_url: https://github.com/chrisbenincasa/interseed
+edit_uri: edit/main/docs/
+site_url: https://chrisbenincasa.github.io/interseed/
+
+theme:
+  name: material
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  palette:
+    # Palette toggle for automatic mode
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+
+    # Palette toggle for light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+
+    # Palette toggle for dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-4
+        name: Switch to system preference
+  features:
+    - navigation.tracking
+    - navigation.path
+    - navigation.sections
+    - navigation.indexes
+    - navigation.footer
+    - content.code.copy
+    - content.code.select
+    - content.tooltips
+    - content.action.edit
+    - content.action.view
+
+nav:
+  - Home: index.md
+  - Getting Started:
+      - Installation: getting-started/installation.md
+      - Quick Start: getting-started/quick-start.md
+  - Configure:
+      - Sync Profiles: configure/profiles.md
+      - Transports (WebDAV & SFTP): configure/transports.md
+      - Discovery Sources: configure/sources.md
+      - Auto-Queue Rules: configure/rules.md
+      - Verification & Extraction: configure/verification-and-extraction.md
+      - Sonarr & Radarr Integration: configure/arr-integration.md
+  - Reference:
+      - Configuration & Environment: reference/configuration.md
+  - Architecture:
+      - Design Specification: design.md
+      - Architecture Decision Records:
+          - adr/README.md
+          - ADR-0001 Rust Backend & Embedded React UI: adr/0001-rust-backend-embedded-react-ui.md
+          - ADR-0002 Pluggable Transport (WebDAV & SFTP): adr/0002-pluggable-transport-webdav-sftp.md
+          - ADR-0003 Chunk Ledger & Atomic Staging: adr/0003-chunk-ledger-and-atomic-staging.md
+          - ADR-0004 Dual Source Discovery & Rules: adr/0004-dual-source-discovery-and-pattern-rules.md
+          - ADR-0005 Verification & Auto-Extraction: adr/0005-verification-and-auto-extraction-pipeline.md
+  - Development:
+      - Contributing: dev/contributing.md
+
+markdown_extensions:
+  - admonition
+  - abbr
+  - md_in_html
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+  - tables
+
+extra_css:
+  - stylesheets/extra.css
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/chrisbenincasa/interseed
+      name: interseed on GitHub
+
+plugins:
+  - glightbox
+  - search
