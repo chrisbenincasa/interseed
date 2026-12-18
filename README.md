@@ -33,7 +33,7 @@
 
 ## What is interseed?
 
-`interseed` is a ground-up successor to SeedSync (`lftp`) designed for fast, reliable transfers over high-latency WAN and VPN links feeding an `*arr` media stack (Sonarr, Radarr, Plex).
+`interseed` is a ground-up successor to SeedSync (`lftp`) designed for fast, reliable transfers over high-latency WAN and VPN links feeding an `*arr` media stack (Sonarr, Radarr, Media Server).
 
 Instead of wrapping `lftp` subprocesses or trusting file sizes and timestamps alone, `interseed` tracks every downloaded byte range in a persistent SQLite chunk ledger, verifies file integrity before commit, extracts archives in staging, and atomically hands completed releases off to your destination directory.
 
