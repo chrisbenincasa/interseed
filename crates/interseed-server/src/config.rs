@@ -12,8 +12,8 @@ use interseed_source::{
     Source,
 };
 use interseed_transport::{
-    HostKeyPolicy, HttpVersionMode, RemoteSshHasher, SftpConfig, SftpTransport, SshAuth,
-    SshConfig, SshSessionPool, WebDavAuth, WebDavConfig, WebDavTransport,
+    HostKeyPolicy, HttpVersionMode, RemoteSshHasher, SftpConfig, SftpTransport, SshAuth, SshConfig,
+    SshSessionPool, WebDavAuth, WebDavConfig, WebDavTransport,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -23,7 +23,11 @@ pub const REDACTED_SECRET: &str = "••••••••";
 
 /// CLI / environment bootstrap configuration for `interseed-server`.
 #[derive(Debug, Clone, Parser)]
-#[command(name = "interseed-server", version, about = "interseed seedbox synchronizer daemon")]
+#[command(
+    name = "interseed-server",
+    version,
+    about = "interseed seedbox synchronizer daemon"
+)]
 pub struct ServerCli {
     /// Directory for SQLite database (`interseed.db`) and local encryption keyfile (`secret.key`).
     #[arg(long, env = "INTERSEED_DATA_DIR", default_value = "./data")]

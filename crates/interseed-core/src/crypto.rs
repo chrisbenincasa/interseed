@@ -166,7 +166,10 @@ mod tests {
         let enc2 = secret.encrypt_str(plaintext).unwrap();
 
         assert!(SecretBox::is_encrypted(&enc1));
-        assert_ne!(enc1, enc2, "random nonces must produce distinct ciphertexts");
+        assert_ne!(
+            enc1, enc2,
+            "random nonces must produce distinct ciphertexts"
+        );
         assert_eq!(secret.decrypt_str(&enc1).unwrap(), plaintext);
         assert_eq!(secret.decrypt_str(&enc2).unwrap(), plaintext);
 

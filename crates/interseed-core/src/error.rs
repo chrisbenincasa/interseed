@@ -98,7 +98,11 @@ impl TransferError {
     }
 
     /// Classify an HTTP status code into the appropriate [`TransferError`].
-    pub fn from_http_status(status: u16, context: impl Into<String>, retry_after: Option<Duration>) -> Self {
+    pub fn from_http_status(
+        status: u16,
+        context: impl Into<String>,
+        retry_after: Option<Duration>,
+    ) -> Self {
         let context = context.into();
         match status {
             401 | 403 => Self::AuthFailed(format!("HTTP {status}: {context}")),
@@ -152,7 +156,10 @@ mod tests {
         assert!(TransferError::from_http_status(401, "auth", None).is_permanent());
         assert!(TransferError::from_http_status(403, "forbidden", None).is_permanent());
         assert!(TransferError::from_http_status(404, "/file", None).is_permanent());
-        assert!(TransferError::from_http_status(429, "slow down", Some(Duration::from_secs(5))).is_transient());
+        assert!(
+            TransferError::from_http_status(429, "slow down", Some(Duration::from_secs(5)))
+                .is_transient()
+        );
         assert!(TransferError::from_http_status(502, "bad gateway", None).is_transient());
         assert!(TransferError::from_http_status(503, "unavailable", None).is_transient());
         assert!(TransferError::from_http_status(504, "gateway timeout", None).is_transient());

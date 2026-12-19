@@ -121,7 +121,9 @@ impl QBittorrentSource {
     fn endpoint(&self, relative: &str) -> TransferResult<Url> {
         let rel = relative.trim_start_matches('/');
         self.base_url.join(rel).map_err(|err| {
-            TransferError::Protocol(format!("failed to construct qBittorrent URL '{rel}': {err}"))
+            TransferError::Protocol(format!(
+                "failed to construct qBittorrent URL '{rel}': {err}"
+            ))
         })
     }
 
@@ -720,7 +722,10 @@ mod tests {
         assert_eq!(state.login_calls.load(Ordering::SeqCst), 2);
         assert_eq!(
             *state.added_tags.lock().await,
-            vec![("hash-completed-dir".to_string(), "interseed-synced".to_string())]
+            vec![(
+                "hash-completed-dir".to_string(),
+                "interseed-synced".to_string()
+            )]
         );
     }
 

@@ -336,7 +336,9 @@ pub(crate) fn build_ssh_config(args: &SshConnArgs, max_sessions: usize) -> Resul
     } else if let Some(pass) = &args.ssh_pass {
         SshAuth::Password(pass.clone())
     } else {
-        bail!("provide either --ssh-key-path (INTERSEED_SSH_KEY_PATH) or --ssh-pass (INTERSEED_SSH_PASS)");
+        bail!(
+            "provide either --ssh-key-path (INTERSEED_SSH_KEY_PATH) or --ssh-pass (INTERSEED_SSH_PASS)"
+        );
     };
 
     let mut cfg = SshConfig::new(host, user, auth);
@@ -372,7 +374,10 @@ async fn resolve_expected_digest(
             let ssh_cfg = build_ssh_config(ssh_args, 2)?;
             let pool = Arc::new(SshSessionPool::new(ssh_cfg));
             let hasher = RemoteSshHasher::new(pool);
-            info!(remote_path = path, "computing remote reference hash over SSH...");
+            info!(
+                remote_path = path,
+                "computing remote reference hash over SSH..."
+            );
             let (algorithm, digest) = hasher
                 .hash_remote_file(path, None)
                 .await
@@ -382,7 +387,9 @@ async fn resolve_expected_digest(
         }
     }
 
-    warn!("no --expected-sha256 or remote SSH hash path configured; integrity check will compute local SHA-256 only");
+    warn!(
+        "no --expected-sha256 or remote SSH hash path configured; integrity check will compute local SHA-256 only"
+    );
     Ok(None)
 }
 
@@ -422,12 +429,8 @@ async fn run_single_benchmark(spec: BenchRunSpec<'_>) -> Result<BenchResultRow> 
     );
 
     tokio::fs::create_dir_all(&verify.output_dir).await?;
-    let part_path = verify
-        .output_dir
-        .join(format!("{run_id}.interseed.part"));
-    let ledger_path = verify
-        .output_dir
-        .join(format!("{run_id}.ledger.json"));
+    let part_path = verify.output_dir.join(format!("{run_id}.interseed.part"));
+    let ledger_path = verify.output_dir.join(format!("{run_id}.ledger.json"));
 
     if !verify.persist_ledger && part_path.exists() {
         let _ = tokio::fs::remove_file(&part_path).await;
@@ -554,7 +557,10 @@ async fn cmd_webdav(args: WebDavBenchArgs) -> Result<()> {
         .webdav_remote_path
         .as_deref()
         .context("missing --webdav-remote-path (or INTERSEED_WEBDAV_REMOTE_PATH)")?;
-    let transport = Arc::new(build_webdav_transport(&args.webdav, args.http_version.into())?);
+    let transport = Arc::new(build_webdav_transport(
+        &args.webdav,
+        args.http_version.into(),
+    )?);
     let expected = resolve_expected_digest(&args.verify, &args.ssh).await?;
 
     let runner_cfg = ChunkRunnerConfig {
@@ -726,7 +732,9 @@ async fn cmd_sweep(args: SweepArgs) -> Result<()> {
     }
 
     if rows.is_empty() {
-        bail!("sweep had no targets configured; set WebDAV and/or SSH environment variables or flags");
+        bail!(
+            "sweep had no targets configured; set WebDAV and/or SSH environment variables or flags"
+        );
     }
 
     let any_failed = rows

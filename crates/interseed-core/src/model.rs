@@ -116,10 +116,9 @@ impl ItemState {
             // Resume from pause
             (Self::Paused, Self::Queued | Self::Downloading | Self::Ignored | Self::Failed) => true,
             // Retry / recovery from failure (including Retry Extract & Commit As-Is per ADR-0005)
-            (
-                Self::Failed,
-                Self::Queued | Self::Extracting | Self::Committing | Self::Ignored,
-            ) => true,
+            (Self::Failed, Self::Queued | Self::Extracting | Self::Committing | Self::Ignored) => {
+                true
+            }
             // Force Re-sync from Committed is handled explicitly via Store::force_resync_item
             // (which transitions Committed -> Queued after clearing file tasks & chunks).
             (Self::Committed, Self::Queued) => true,

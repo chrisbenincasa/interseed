@@ -39,7 +39,9 @@ fn make_deterministic_payload(len: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(len);
     let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
     for _ in 0..len {
-        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let b = ((state >> 33) as u8).max(1);
         out.push(b);
     }
@@ -79,9 +81,8 @@ async fn mock_dav_handler(
             .and_then(|v| v.to_str().ok())
             .unwrap_or("0");
 
-        let mut xml = String::from(
-            r#"<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">"#,
-        );
+        let mut xml =
+            String::from(r#"<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">"#);
         xml.push_str(&format!(
             r#"<D:response><D:href>/webdav/{path}{}</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>"#,
             if path.is_empty() { "" } else { "/" }
@@ -239,7 +240,10 @@ async fn webdav_probe_list_stat_and_full_download_verified() {
     assert!(report.reachable);
     assert!(report.auth_ok);
     assert!(report.range_supported);
-    assert_eq!(report.server_banner.as_deref(), Some("mock-nginx-webdav/1.0"));
+    assert_eq!(
+        report.server_banner.as_deref(),
+        Some("mock-nginx-webdav/1.0")
+    );
 
     let listed = transport.list_dir("").await.unwrap();
     assert_eq!(listed.len(), 1);
@@ -335,7 +339,11 @@ async fn mid_transfer_drop_retries_and_leaves_zero_holes() {
         .await
         .unwrap();
 
-    assert!(stats.retries >= 3, "expected at least 3 transient retries, got {}", stats.retries);
+    assert!(
+        stats.retries >= 3,
+        "expected at least 3 transient retries, got {}",
+        stats.retries
+    );
 
     let actual_bytes = std::fs::read(&part_path).unwrap();
     assert_eq!(actual_bytes.len(), payload.len());
@@ -398,7 +406,10 @@ async fn file_ledger_resumes_cleanly_after_aborted_transfer() {
             Arc::clone(&ledger1) as Arc<dyn ChunkLedger>,
         )
         .await;
-    assert!(run1.is_err(), "run 1 should fail due to simulated drop with 0 retries");
+    assert!(
+        run1.is_err(),
+        "run 1 should fail due to simulated drop with 0 retries"
+    );
     assert!(!ledger1.is_complete().await.unwrap());
 
     // Clear remaining drops so run 2 can resume cleanly.
@@ -437,7 +448,10 @@ async fn file_ledger_resumes_cleanly_after_aborted_transfer() {
         .unwrap();
 
     assert_eq!(stats.chunks_skipped_already_written, written_before_resume);
-    assert_eq!(stats.chunks_fetched + stats.chunks_skipped_already_written, 4);
+    assert_eq!(
+        stats.chunks_fetched + stats.chunks_skipped_already_written,
+        4
+    );
     assert!(ledger2.is_complete().await.unwrap());
 
     let actual_bytes = std::fs::read(&part_path).unwrap();

@@ -83,6 +83,8 @@ impl TelemetryHub {
     }
 }
 
+type CachedSource = (DateTime<Utc>, Arc<dyn Source>);
+
 struct AppStateInner {
     store: Store,
     stream_budget: RwLock<Arc<StreamBudget>>,
@@ -92,7 +94,7 @@ struct AppStateInner {
     auth: Arc<AuthManager>,
     telemetry: Arc<TelemetryHub>,
     scan_trigger: Arc<Notify>,
-    source_cache: RwLock<HashMap<String, (DateTime<Utc>, Arc<dyn Source>)>>,
+    source_cache: RwLock<HashMap<String, CachedSource>>,
 }
 
 /// Shared application state injected into Axum routes and the background scheduler.

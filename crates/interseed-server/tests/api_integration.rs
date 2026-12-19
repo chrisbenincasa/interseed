@@ -92,8 +92,17 @@ async fn profiles_crud_redacts_secrets_and_preserves_on_update() {
     assert_eq!(put_resp.status(), StatusCode::OK);
 
     // Verify underlying SQLite decrypted value still holds the original secret
-    let stored = state.store().get_profile(&profile_id).await.unwrap().unwrap();
-    assert!(stored.transport_config_json.contains("webdav-secret-password"));
+    let stored = state
+        .store()
+        .get_profile(&profile_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        stored
+            .transport_config_json
+            .contains("webdav-secret-password")
+    );
     assert!(stored.source_config_json.contains("qbit-secret-password"));
 }
 
@@ -172,7 +181,11 @@ async fn rules_preview_items_chunks_and_recovery_actions_work() {
         )
         .await
         .unwrap();
-    let _ledger = state.store().chunk_ledger(&tasks[0].id, 200, 100).await.unwrap();
+    let _ledger = state
+        .store()
+        .chunk_ledger(&tasks[0].id, 200, 100)
+        .await
+        .unwrap();
 
     // Preview rules against discovered items
     let preview: Vec<Value> = client
@@ -197,7 +210,10 @@ async fn rules_preview_items_chunks_and_recovery_actions_work() {
         .json()
         .await
         .unwrap();
-    assert_eq!(chunks_resp["files"][0]["chunks"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        chunks_resp["files"][0]["chunks"].as_array().unwrap().len(),
+        2
+    );
 
     // Queue -> Pause -> Resync
     let q_resp = client
@@ -268,7 +284,11 @@ async fn forms_auth_api_key_sse_and_embedded_spa_work() {
     assert!(html.contains("<div id=\"root\">"));
 
     // Status works when AuthMode::None
-    let st_resp = client.get(format!("{base}/api/v1/status")).send().await.unwrap();
+    let st_resp = client
+        .get(format!("{base}/api/v1/status"))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(st_resp.status(), StatusCode::OK);
 
     // Enable Forms auth with Argon2id password
@@ -340,6 +360,9 @@ async fn forms_auth_api_key_sse_and_embedded_spa_work() {
         .expect("SSE stream ended")
         .unwrap();
     let text = String::from_utf8_lossy(&first_chunk);
-    assert!(text.contains("event: telemetry"), "unexpected SSE payload: {text}");
+    assert!(
+        text.contains("event: telemetry"),
+        "unexpected SSE payload: {text}"
+    );
     assert!(text.contains("throughput_bytes_per_sec"));
 }

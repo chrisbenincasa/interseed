@@ -331,9 +331,8 @@ impl BandwidthLimiter {
                     None
                 } else {
                     if guard.tokens >= 1.0 {
-                        let avail =
-                            ((guard.tokens.floor() as u64).min(usize::MAX as u64) as usize)
-                                .min(remaining);
+                        let avail = ((guard.tokens.floor() as u64).min(usize::MAX as u64) as usize)
+                            .min(remaining);
                         guard.tokens -= avail as f64;
                         remaining -= avail;
                         if remaining == 0 {
@@ -473,7 +472,9 @@ impl AdaptiveBackoff {
         } else {
             let exp = self.error_streak.saturating_sub(1).min(10);
             let factor = 1u32.checked_shl(exp).unwrap_or(u32::MAX);
-            self.base_backoff.saturating_mul(factor).min(self.max_backoff)
+            self.base_backoff
+                .saturating_mul(factor)
+                .min(self.max_backoff)
         };
 
         BackoffDecision {
@@ -544,9 +545,17 @@ mod tests {
         let mut handles = Vec::new();
         for i in 0..12 {
             let (budget, active_file, peak_file) = if i % 2 == 0 {
-                (Arc::clone(&file_a), Arc::clone(&active_a), Arc::clone(&peak_a))
+                (
+                    Arc::clone(&file_a),
+                    Arc::clone(&active_a),
+                    Arc::clone(&peak_a),
+                )
             } else {
-                (Arc::clone(&file_b), Arc::clone(&active_b), Arc::clone(&peak_b))
+                (
+                    Arc::clone(&file_b),
+                    Arc::clone(&active_b),
+                    Arc::clone(&peak_b),
+                )
             };
             let active_global = Arc::clone(&active_global);
             let peak_global = Arc::clone(&peak_global);
@@ -613,10 +622,8 @@ mod tests {
         assert!(!schedule_matches(&sun_night, tue_02_00));
 
         // BandwidthLimiter effective_limit_at combines default + schedules
-        let limiter = BandwidthLimiter::with_schedules(
-            10_000_000,
-            vec![mon_day, disabled, mon_night],
-        );
+        let limiter =
+            BandwidthLimiter::with_schedules(10_000_000, vec![mon_day, disabled, mon_night]);
         assert_eq!(limiter.effective_limit_at(mon_10_00), 1_000_000);
         assert_eq!(limiter.effective_limit_at(tue_10_00), 10_000_000);
         assert_eq!(limiter.effective_limit_at(tue_02_00), 5_000_000);
@@ -644,11 +651,7 @@ mod tests {
 
     #[test]
     fn adaptive_backoff_honors_retry_after_caps_delay_and_steps_down_streams() {
-        let mut backoff = AdaptiveBackoff::new(
-            Duration::from_secs(5),
-            Duration::from_secs(60),
-            6,
-        );
+        let mut backoff = AdaptiveBackoff::new(Duration::from_secs(5), Duration::from_secs(60), 6);
         assert_eq!(backoff.recommended_streams(), 6);
         assert_eq!(backoff.streak(), 0);
 

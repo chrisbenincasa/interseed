@@ -20,8 +20,7 @@ pub async fn run_startup_recovery(store: &Store) -> TransferResult<()> {
     if reset_chunks > 0 || reset_items > 0 {
         info!(
             reset_chunks,
-            reset_items,
-            "startup recovery normalized interrupted transfers back to pending/queued"
+            reset_items, "startup recovery normalized interrupted transfers back to pending/queued"
         );
         let _ = store
             .record_event(

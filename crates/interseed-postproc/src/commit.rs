@@ -526,9 +526,8 @@ fn replace_target_same_fs(
 /// Single-stream sequential copy of a file or directory tree, calling `sync_all()`
 /// on every copied file before returning.
 fn copy_path_sequential(src: &Path, dst: &Path) -> TransferResult<u64> {
-    let meta = fs::symlink_metadata(src).map_err(|e| {
-        TransferError::LocalIo(format!("failed to stat {}: {e}", src.display()))
-    })?;
+    let meta = fs::symlink_metadata(src)
+        .map_err(|e| TransferError::LocalIo(format!("failed to stat {}: {e}", src.display())))?;
 
     if meta.is_file() {
         return copy_single_file_sync(src, dst);
@@ -602,9 +601,9 @@ fn copy_single_file_sync(src: &Path, dst: &Path) -> TransferResult<u64> {
         total = total.saturating_add(n as u64);
     }
 
-    writer.sync_all().map_err(|e| {
-        TransferError::LocalIo(format!("fsync failed on {}: {e}", dst.display()))
-    })?;
+    writer
+        .sync_all()
+        .map_err(|e| TransferError::LocalIo(format!("fsync failed on {}: {e}", dst.display())))?;
 
     Ok(total)
 }
@@ -705,12 +704,7 @@ mod tests {
 
         let committer = Committer::new();
         let outcome = committer
-            .commit_via_cross_fs_copy(
-                "item-xfs",
-                &staged_dir,
-                &dest,
-                Path::new("TV/ReleasePack"),
-            )
+            .commit_via_cross_fs_copy("item-xfs", &staged_dir, &dest, Path::new("TV/ReleasePack"))
             .await
             .unwrap();
 

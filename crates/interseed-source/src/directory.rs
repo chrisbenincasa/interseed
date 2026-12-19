@@ -130,7 +130,10 @@ impl DirectorySource {
         Ok((files, total_size, latest_mtime))
     }
 
-    async fn build_item_from_entry(&self, entry: RemoteEntry) -> TransferResult<Option<DiscoveredItem>> {
+    async fn build_item_from_entry(
+        &self,
+        entry: RemoteEntry,
+    ) -> TransferResult<Option<DiscoveredItem>> {
         let norm = normalize_remote_path(&entry.path);
         if norm.is_empty() || norm == self.remote_root {
             return Ok(None);
@@ -138,7 +141,8 @@ impl DirectorySource {
 
         let name = basename(&norm).to_string();
         let (files, total_size, latest_mtime) = if entry.is_dir {
-            self.enumerate_directory_files(&norm, entry.modified_at).await?
+            self.enumerate_directory_files(&norm, entry.modified_at)
+                .await?
         } else {
             let file = RemoteFileSpec {
                 relative_path: name.clone(),
@@ -494,9 +498,12 @@ mod tests {
             }],
         );
 
-        let source =
-            DirectorySource::new(transport.clone(), "incoming", Some(Duration::from_millis(60)))
-                .unwrap();
+        let source = DirectorySource::new(
+            transport.clone(),
+            "incoming",
+            Some(Duration::from_millis(60)),
+        )
+        .unwrap();
 
         // Poll 1: freshly modified -> held back
         let first = source.discover().await.unwrap();

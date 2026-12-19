@@ -144,17 +144,18 @@ struct CompiledRule {
 impl CompiledRule {
     fn compile(rule: QueueRule) -> TransferResult<Self> {
         let m = rule.matcher;
-        let compile_glob = |label: &str, pat: Option<String>| -> TransferResult<Option<GlobMatcher>> {
-            pat.map(|p| {
-                Glob::new(&p).map(|g| g.compile_matcher()).map_err(|err| {
-                    TransferError::Protocol(format!(
-                        "invalid {label} glob '{p}' in rule '{}' ({}): {err}",
-                        rule.name, rule.id
-                    ))
+        let compile_glob =
+            |label: &str, pat: Option<String>| -> TransferResult<Option<GlobMatcher>> {
+                pat.map(|p| {
+                    Glob::new(&p).map(|g| g.compile_matcher()).map_err(|err| {
+                        TransferError::Protocol(format!(
+                            "invalid {label} glob '{p}' in rule '{}' ({}): {err}",
+                            rule.name, rule.id
+                        ))
+                    })
                 })
-            })
-            .transpose()
-        };
+                .transpose()
+            };
         let compile_regex = |label: &str, pat: Option<String>| -> TransferResult<Option<Regex>> {
             pat.map(|p| {
                 Regex::new(&p).map_err(|err| {
@@ -542,22 +543,8 @@ mod tests {
         )
         .unwrap();
 
-        let in_bounds = sample_item(
-            "a",
-            "Ep",
-            "downloads/tv/Show.S01E02",
-            3_000,
-            None,
-            &[],
-        );
-        let too_large = sample_item(
-            "b",
-            "Ep",
-            "downloads/tv/Show.S01E02",
-            6_000,
-            None,
-            &[],
-        );
+        let in_bounds = sample_item("a", "Ep", "downloads/tv/Show.S01E02", 3_000, None, &[]);
+        let too_large = sample_item("b", "Ep", "downloads/tv/Show.S01E02", 6_000, None, &[]);
 
         let eval_a = engine.evaluate(&in_bounds);
         assert_eq!(eval_a.matched_rule_id.as_deref(), Some("r-tv-path"));

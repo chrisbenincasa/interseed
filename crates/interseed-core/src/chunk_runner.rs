@@ -291,10 +291,7 @@ impl FileChunkLedger {
             ))
         })?;
         std::fs::rename(&tmp_path, path).map_err(|e| {
-            TransferError::LocalIo(format!(
-                "failed to commit ledger {}: {e}",
-                path.display()
-            ))
+            TransferError::LocalIo(format!("failed to commit ledger {}: {e}", path.display()))
         })?;
         Ok(())
     }
@@ -619,12 +616,12 @@ impl ChunkRunner {
 
         let file_for_sync = Arc::clone(&file);
         let actual_len = tokio::task::spawn_blocking(move || -> TransferResult<u64> {
-            file_for_sync.sync_all().map_err(|e| {
-                TransferError::LocalIo(format!("failed to fsync part file: {e}"))
-            })?;
-            let meta = file_for_sync.metadata().map_err(|e| {
-                TransferError::LocalIo(format!("failed to stat part file: {e}"))
-            })?;
+            file_for_sync
+                .sync_all()
+                .map_err(|e| TransferError::LocalIo(format!("failed to fsync part file: {e}")))?;
+            let meta = file_for_sync
+                .metadata()
+                .map_err(|e| TransferError::LocalIo(format!("failed to stat part file: {e}")))?;
             Ok(meta.len())
         })
         .await
@@ -739,7 +736,9 @@ async fn stream_chunk_with_coalescing(
     expected_len: u64,
     write_coalesce_bytes: usize,
 ) -> TransferResult<()> {
-    let mut stream = transport.fetch_range(remote_path, offset, expected_len).await?;
+    let mut stream = transport
+        .fetch_range(remote_path, offset, expected_len)
+        .await?;
 
     let flush_threshold = write_coalesce_bytes
         .max(64 * 1024)
@@ -792,9 +791,9 @@ async fn stream_chunk_with_coalescing(
         let file_clone = Arc::clone(&file);
         let pos = write_offset;
         tokio::task::spawn_blocking(move || {
-            file_clone.write_all_at(&buf, pos).map_err(|e| {
-                TransferError::LocalIo(format!("pwrite failed at offset {pos}: {e}"))
-            })
+            file_clone
+                .write_all_at(&buf, pos)
+                .map_err(|e| TransferError::LocalIo(format!("pwrite failed at offset {pos}: {e}")))
         })
         .await
         .map_err(|e| TransferError::LocalIo(format!("pwrite task join error: {e}")))??;

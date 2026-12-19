@@ -362,16 +362,19 @@ impl AutoExtractor {
         for pass in 0..=self.config.max_depth {
             let root = root_dir.to_path_buf();
             let max_depth = self.config.max_depth;
-            let archives = tokio::task::spawn_blocking(move || -> TransferResult<Vec<DiscoveredArchive>> {
-                let dirs = collect_dirs_up_to_depth(&root, max_depth)?;
-                let mut found = Vec::new();
-                for dir in dirs {
-                    found.extend(discover_archives_in_dir(&dir)?);
-                }
-                Ok(found)
-            })
-            .await
-            .map_err(|e| TransferError::LocalIo(format!("archive discovery join error: {e}")))??;
+            let archives =
+                tokio::task::spawn_blocking(move || -> TransferResult<Vec<DiscoveredArchive>> {
+                    let dirs = collect_dirs_up_to_depth(&root, max_depth)?;
+                    let mut found = Vec::new();
+                    for dir in dirs {
+                        found.extend(discover_archives_in_dir(&dir)?);
+                    }
+                    Ok(found)
+                })
+                .await
+                .map_err(|e| {
+                    TransferError::LocalIo(format!("archive discovery join error: {e}"))
+                })??;
 
             let mut extracted_this_pass = 0usize;
             for archive in archives {
@@ -395,15 +398,9 @@ impl AutoExtractor {
                 );
 
                 let files_extracted = match archive.kind {
-                    ArchiveKind::Zip => {
-                        self.extract_zip(&archive.entry_path, target_dir).await?
-                    }
-                    ArchiveKind::Rar => {
-                        self.extract_rar(&archive, target_dir).await?
-                    }
-                    ArchiveKind::SevenZip => {
-                        self.extract_seven_zip(&archive, target_dir).await?
-                    }
+                    ArchiveKind::Zip => self.extract_zip(&archive.entry_path, target_dir).await?,
+                    ArchiveKind::Rar => self.extract_rar(&archive, target_dir).await?,
+                    ArchiveKind::SevenZip => self.extract_seven_zip(&archive, target_dir).await?,
                 };
 
                 report.archives_extracted += 1;
@@ -838,7 +835,10 @@ mod tests {
             ..AutoExtractConfig::default()
         });
 
-        let err = extractor.extract_staging_tree(dir.path()).await.unwrap_err();
+        let err = extractor
+            .extract_staging_tree(dir.path())
+            .await
+            .unwrap_err();
         assert!(matches!(err, TransferError::Protocol(_)));
         assert!(!dir.path().join("../evil.txt").exists());
     }
@@ -945,9 +945,18 @@ mod tests {
         let report = extractor.extract_staging_tree(dir.path()).await.unwrap();
         // Extracted: outer.zip (pass 0), sub_d2.zip (pass 0), level1.zip (pass 1), level2.zip (pass 2)
         assert_eq!(report.archives_extracted, 4);
-        assert_eq!(fs::read(dir.path().join("depth0.txt")).unwrap(), b"ok-depth-0");
-        assert_eq!(fs::read(dir.path().join("depth1.txt")).unwrap(), b"ok-depth-1");
-        assert_eq!(fs::read(dir.path().join("depth2.txt")).unwrap(), b"ok-depth-2");
+        assert_eq!(
+            fs::read(dir.path().join("depth0.txt")).unwrap(),
+            b"ok-depth-0"
+        );
+        assert_eq!(
+            fs::read(dir.path().join("depth1.txt")).unwrap(),
+            b"ok-depth-1"
+        );
+        assert_eq!(
+            fs::read(dir.path().join("depth2.txt")).unwrap(),
+            b"ok-depth-2"
+        );
         // level3.zip was extracted by level2.zip, but pass 3 > max_depth(2), so too_deep.txt is NOT extracted.
         assert!(dir.path().join("level3.zip").exists());
         assert!(!dir.path().join("too_deep.txt").exists());
@@ -962,11 +971,7 @@ mod tests {
         let dir = tempdir().unwrap();
 
         // Modern `.partNN.rar` set
-        for name in [
-            "Movie.part01.rar",
-            "Movie.part02.rar",
-            "Movie.part03.rar",
-        ] {
+        for name in ["Movie.part01.rar", "Movie.part02.rar", "Movie.part03.rar"] {
             fs::write(dir.path().join(name), b"rar").unwrap();
         }
 

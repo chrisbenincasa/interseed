@@ -134,14 +134,14 @@ pub fn build_router(state: AppState, dev_cors: bool) -> Router {
         .route("/items/{id}/local", delete(delete_item_local))
         // Profiles
         .route("/profiles", get(get_profiles).post(post_profile))
-        .route(
-            "/profiles/{id}",
-            put(put_profile).delete(delete_profile),
-        )
+        .route("/profiles/{id}", put(put_profile).delete(delete_profile))
         .route("/profiles/{id}/test", post(post_profile_test))
         .route("/profiles/{id}/scan", post(post_profile_scan))
         .route("/profiles/{id}/browse", get(get_profile_browse))
-        .route("/profiles/{id}/browse/queue", post(post_profile_browse_queue))
+        .route(
+            "/profiles/{id}/browse/queue",
+            post(post_profile_browse_queue),
+        )
         // Queue Rules
         .route(
             "/profiles/{id}/rules",
@@ -151,8 +151,14 @@ pub fn build_router(state: AppState, dev_cors: bool) -> Router {
             "/profiles/{id}/rules/{rule_id}",
             put(put_profile_rule).delete(delete_profile_rule),
         )
-        .route("/profiles/{id}/rules/reorder", post(post_profile_rules_reorder))
-        .route("/profiles/{id}/rules/preview", post(post_profile_rules_preview))
+        .route(
+            "/profiles/{id}/rules/reorder",
+            post(post_profile_rules_reorder),
+        )
+        .route(
+            "/profiles/{id}/rules/preview",
+            post(post_profile_rules_preview),
+        )
         // Settings & Audit History
         .route("/settings", get(get_settings).put(put_settings))
         .route("/settings/export", get(get_settings_export))
@@ -227,9 +233,8 @@ async fn post_auth_login(
         .login(&body.username, &body.password)
         .ok_or_else(|| ApiError::unauthorized("invalid username or password"))?;
 
-    let cookie = format!(
-        "{SESSION_COOKIE_NAME}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800"
-    );
+    let cookie =
+        format!("{SESSION_COOKIE_NAME}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800");
     let mut resp = Json(serde_json::json!({
         "authenticated": true,
         "username": body.username
@@ -242,10 +247,7 @@ async fn post_auth_login(
     Ok(resp)
 }
 
-async fn post_auth_logout(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Response {
+async fn post_auth_logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some(token) = extract_session_cookie(&headers) {
         state.auth().revoke_session(&token);
     }
@@ -606,7 +608,11 @@ async fn delete_item_local(
             None,
             EventLevel::Info,
             "local_files_deleted",
-            &format!("Deleted {} local path(s) for '{}'", removed.len(), item.name),
+            &format!(
+                "Deleted {} local path(s) for '{}'",
+                removed.len(),
+                item.name
+            ),
             None,
         )
         .await;
@@ -698,7 +704,9 @@ fn default_min_free_space() -> u64 {
 
 async fn get_profiles(State(state): State<AppState>) -> ApiResult<Json<Vec<RedactedProfileDto>>> {
     let profiles = state.store().list_profiles().await?;
-    Ok(Json(profiles.iter().map(RedactedProfileDto::from).collect()))
+    Ok(Json(
+        profiles.iter().map(RedactedProfileDto::from).collect(),
+    ))
 }
 
 async fn post_profile(
@@ -740,7 +748,10 @@ async fn post_profile(
         }
     })?;
 
-    Ok((StatusCode::CREATED, Json(RedactedProfileDto::from(&profile))))
+    Ok((
+        StatusCode::CREATED,
+        Json(RedactedProfileDto::from(&profile)),
+    ))
 }
 
 async fn put_profile(
@@ -1104,7 +1115,10 @@ async fn post_profile_browse_queue(
                 }
             })
             .collect();
-        state.store().create_file_tasks(&item.id, &new_tasks).await?;
+        state
+            .store()
+            .create_file_tasks(&item.id, &new_tasks)
+            .await?;
     }
 
     state
@@ -1221,7 +1235,10 @@ async fn post_profile_rule(
     };
 
     state.store().upsert_queue_rule(&record).await?;
-    Ok((StatusCode::CREATED, Json(QueueRuleDto::from_record(&record))))
+    Ok((
+        StatusCode::CREATED,
+        Json(QueueRuleDto::from_record(&record)),
+    ))
 }
 
 async fn put_profile_rule(
@@ -1294,7 +1311,9 @@ async fn post_profile_rules_reorder(
         }
     }
     let updated = state.store().list_queue_rules(&profile_id).await?;
-    Ok(Json(updated.iter().map(QueueRuleDto::from_record).collect()))
+    Ok(Json(
+        updated.iter().map(QueueRuleDto::from_record).collect(),
+    ))
 }
 
 #[derive(Deserialize, Default)]
@@ -1607,7 +1626,11 @@ async fn get_events_sse(
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let alert_rx = state.telemetry().subscribe_alerts();
     let stream = futures_util::stream::unfold(
-        (state, tokio::time::interval(Duration::from_millis(750)), alert_rx),
+        (
+            state,
+            tokio::time::interval(Duration::from_millis(750)),
+            alert_rx,
+        ),
         |(state, mut ticker, mut alert_rx)| async move {
             tokio::select! {
                 _ = ticker.tick() => {

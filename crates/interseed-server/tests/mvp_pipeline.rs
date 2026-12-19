@@ -207,8 +207,12 @@ async fn end_to_end_mvp_pipeline_discovers_downloads_extracts_commits_and_is_ide
 
     let transport = Arc::new(WebDavTransport::new(WebDavConfig::new(base_url)).unwrap());
     let source = Arc::new(
-        DirectorySource::new(Arc::clone(&transport) as Arc<dyn Transport>, "downloads", None)
-            .unwrap(),
+        DirectorySource::new(
+            Arc::clone(&transport) as Arc<dyn Transport>,
+            "downloads",
+            None,
+        )
+        .unwrap(),
     );
     let verifier = Arc::new(SizeOnlyVerifier);
 

@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
-use futures_util::stream::FuturesOrdered;
 use futures_util::StreamExt;
+use futures_util::stream::FuturesOrdered;
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::client::rawsession::RawSftpSession;
 use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
@@ -53,7 +53,12 @@ pub struct SftpTransport {
 impl SftpTransport {
     pub fn new(config: SftpConfig) -> Self {
         let pool = Arc::new(SshSessionPool::new(config.ssh));
-        Self::with_pool(pool, config.root_dir, config.max_in_flight, config.read_size_kib)
+        Self::with_pool(
+            pool,
+            config.root_dir,
+            config.max_in_flight,
+            config.read_size_kib,
+        )
     }
 
     pub fn with_pool(
@@ -92,9 +97,7 @@ impl SftpTransport {
         }
     }
 
-    async fn open_raw_sftp(
-        session: &mut PooledSshSession,
-    ) -> TransferResult<Arc<RawSftpSession>> {
+    async fn open_raw_sftp(session: &mut PooledSshSession) -> TransferResult<Arc<RawSftpSession>> {
         let channel = match session.handle().channel_open_session().await {
             Ok(ch) => ch,
             Err(e) => {
@@ -171,7 +174,9 @@ impl Transport for SftpTransport {
                 let _ = raw.close(&handle.handle).await;
                 range_supported = data.data.len() == 1;
             }
-            details.push(format!("Verified stat + range read on '{full}' ({size} bytes)"));
+            details.push(format!(
+                "Verified stat + range read on '{full}' ({size} bytes)"
+            ));
         }
 
         Ok(ProbeReport {
@@ -361,7 +366,9 @@ impl Transport for SftpTransport {
                                 }
                                 Err(e) => {
                                     had_error = true;
-                                    let _ = tx.send(Err(map_sftp_error(e, "SFTP remainder read"))).await;
+                                    let _ = tx
+                                        .send(Err(map_sftp_error(e, "SFTP remainder read")))
+                                        .await;
                                     break;
                                 }
                             }
@@ -410,7 +417,9 @@ fn attrs_to_entry(path: String, attrs: &FileAttributes) -> RemoteEntry {
 fn map_sftp_error(err: SftpError, context: &str) -> TransferError {
     match err {
         SftpError::Status(status) => match status.status_code {
-            StatusCode::NoSuchFile => TransferError::NotFound(format!("{context}: {}", status.error_message)),
+            StatusCode::NoSuchFile => {
+                TransferError::NotFound(format!("{context}: {}", status.error_message))
+            }
             StatusCode::PermissionDenied => {
                 TransferError::AuthFailed(format!("{context}: {}", status.error_message))
             }

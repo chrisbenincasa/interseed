@@ -22,7 +22,9 @@ use interseed_transport::{RemoteSshHasher, SftpConfig, SftpTransport, SshSession
 use tracing::{info, warn};
 use url::Url;
 
-use crate::{CliHttpVersion, SshConnArgs, WebDavConnArgs, build_ssh_config, build_webdav_transport};
+use crate::{
+    CliHttpVersion, SshConnArgs, WebDavConnArgs, build_ssh_config, build_webdav_transport,
+};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum SmokeTransportKind {
@@ -197,7 +199,9 @@ pub async fn cmd_smoke(args: SmokeArgs) -> Result<()> {
         print_discovered_table(&items, args.limit, args.rule_glob.as_deref())?;
         items
     } else {
-        println!("[SKIP] --qbit-url / INTERSEED_QBIT_URL not set; skipping qBittorrent discovery.\n");
+        println!(
+            "[SKIP] --qbit-url / INTERSEED_QBIT_URL not set; skipping qBittorrent discovery.\n"
+        );
         Vec::new()
     };
 

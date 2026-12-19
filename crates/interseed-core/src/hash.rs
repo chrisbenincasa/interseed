@@ -82,10 +82,7 @@ pub fn hash_bytes(data: &[u8], algorithm: HashAlgorithm) -> String {
 ///
 /// Per ADR-0005, reading back from disk after writing deliberately validates
 /// both network transfer integrity and local storage persistence.
-pub async fn hash_file_sequential(
-    path: &Path,
-    algorithm: HashAlgorithm,
-) -> TransferResult<String> {
+pub async fn hash_file_sequential(path: &Path, algorithm: HashAlgorithm) -> TransferResult<String> {
     let path = path.to_path_buf();
     tokio::task::spawn_blocking(move || hash_file_sync(&path, algorithm))
         .await
@@ -96,7 +93,10 @@ fn hash_file_sync(path: &Path, algorithm: HashAlgorithm) -> TransferResult<Strin
     const READ_BUF_SIZE: usize = 1024 * 1024; // 1 MiB sequential read buffer
 
     let file = File::open(path).map_err(|e| {
-        TransferError::LocalIo(format!("failed to open {} for hashing: {e}", path.display()))
+        TransferError::LocalIo(format!(
+            "failed to open {} for hashing: {e}",
+            path.display()
+        ))
     })?;
     let mut reader = BufReader::with_capacity(READ_BUF_SIZE, file);
     let mut buf = vec![0u8; READ_BUF_SIZE];
@@ -106,7 +106,10 @@ fn hash_file_sync(path: &Path, algorithm: HashAlgorithm) -> TransferResult<Strin
             let mut hasher = blake3::Hasher::new();
             loop {
                 let n = reader.read(&mut buf).map_err(|e| {
-                    TransferError::LocalIo(format!("read error while hashing {}: {e}", path.display()))
+                    TransferError::LocalIo(format!(
+                        "read error while hashing {}: {e}",
+                        path.display()
+                    ))
                 })?;
                 if n == 0 {
                     break;
@@ -119,7 +122,10 @@ fn hash_file_sync(path: &Path, algorithm: HashAlgorithm) -> TransferResult<Strin
             let mut hasher = Xxh64::new(0);
             loop {
                 let n = reader.read(&mut buf).map_err(|e| {
-                    TransferError::LocalIo(format!("read error while hashing {}: {e}", path.display()))
+                    TransferError::LocalIo(format!(
+                        "read error while hashing {}: {e}",
+                        path.display()
+                    ))
                 })?;
                 if n == 0 {
                     break;
@@ -132,7 +138,10 @@ fn hash_file_sync(path: &Path, algorithm: HashAlgorithm) -> TransferResult<Strin
             let mut hasher = Sha256::new();
             loop {
                 let n = reader.read(&mut buf).map_err(|e| {
-                    TransferError::LocalIo(format!("read error while hashing {}: {e}", path.display()))
+                    TransferError::LocalIo(format!(
+                        "read error while hashing {}: {e}",
+                        path.display()
+                    ))
                 })?;
                 if n == 0 {
                     break;
@@ -157,7 +166,11 @@ mod tests {
         tmp.write_all(payload).unwrap();
         tmp.flush().unwrap();
 
-        for algo in [HashAlgorithm::Blake3, HashAlgorithm::XxHash64, HashAlgorithm::Sha256] {
+        for algo in [
+            HashAlgorithm::Blake3,
+            HashAlgorithm::XxHash64,
+            HashAlgorithm::Sha256,
+        ] {
             let expected = hash_bytes(payload, algo);
             let actual = hash_file_sequential(tmp.path(), algo).await.unwrap();
             assert_eq!(actual, expected, "mismatch for {algo}");

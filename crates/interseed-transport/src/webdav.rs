@@ -6,7 +6,10 @@ use futures_util::TryStreamExt;
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
 use quick_xml::Reader;
 use quick_xml::events::Event;
-use reqwest::header::{ACCEPT_RANGES, CONTENT_LENGTH, ETAG, HeaderMap, HeaderValue, LAST_MODIFIED, RANGE, RETRY_AFTER, SERVER};
+use reqwest::header::{
+    ACCEPT_RANGES, CONTENT_LENGTH, ETAG, HeaderMap, HeaderValue, LAST_MODIFIED, RANGE, RETRY_AFTER,
+    SERVER,
+};
 use reqwest::{Client, Method, RequestBuilder, StatusCode};
 use url::Url;
 
@@ -157,9 +160,9 @@ impl WebDavTransport {
             .collect::<Vec<_>>()
             .join("/");
 
-        self.base_url
-            .join(&encoded)
-            .map_err(|e| TransferError::Protocol(format!("failed to join WebDAV path '{remote_path}': {e}")))
+        self.base_url.join(&encoded).map_err(|e| {
+            TransferError::Protocol(format!("failed to join WebDAV path '{remote_path}': {e}"))
+        })
     }
 
     fn parse_retry_after(headers: &HeaderMap) -> Option<Duration> {
@@ -389,7 +392,11 @@ impl Transport for WebDavTransport {
             let ok = self.test_range_on_path(path).await?;
             details.push(format!(
                 "Range bytes=0-0 on '{path}': {}",
-                if ok { "206 Partial Content OK" } else { "NOT supported (got 200 OK)" }
+                if ok {
+                    "206 Partial Content OK"
+                } else {
+                    "NOT supported (got 200 OK)"
+                }
             ));
             ok
         } else if let Some(file_path) = self.find_sample_file(12).await {
@@ -399,7 +406,11 @@ impl Transport for WebDavTransport {
             let ok = self.test_range_on_path(&file_path).await?;
             details.push(format!(
                 "Range bytes=0-0 on '{file_path}': {}",
-                if ok { "206 Partial Content OK" } else { "NOT supported (got 200 OK)" }
+                if ok {
+                    "206 Partial Content OK"
+                } else {
+                    "NOT supported (got 200 OK)"
+                }
             ));
             ok
         } else {
@@ -626,8 +637,8 @@ fn parse_propfind_xml(
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
 
-    let requested_rel = normalize_href_to_relative(requested_url.path(), base_url)
-        .unwrap_or_default();
+    let requested_rel =
+        normalize_href_to_relative(requested_url.path(), base_url).unwrap_or_default();
 
     let mut entries = Vec::new();
     let mut in_response = false;
@@ -667,9 +678,7 @@ fn parse_propfind_xml(
                 }
             }
             Ok(Event::Text(e)) => {
-                if in_response
-                    && let Some(tag) = current_tag.as_deref()
-                {
+                if in_response && let Some(tag) = current_tag.as_deref() {
                     let text = e.unescape().map_err(|err| {
                         TransferError::Protocol(format!("XML unescape error: {err}"))
                     })?;
@@ -903,13 +912,25 @@ fn parse_human_size(tok: &str) -> Option<u64> {
         return Some(exact);
     }
     let upper = tok.to_ascii_uppercase();
-    let (num_str, mult): (&str, f64) = if let Some(s) = upper.strip_suffix("TIB").or_else(|| upper.strip_suffix('T')) {
+    let (num_str, mult): (&str, f64) = if let Some(s) = upper
+        .strip_suffix("TIB")
+        .or_else(|| upper.strip_suffix('T'))
+    {
         (s, 1024.0 * 1024.0 * 1024.0 * 1024.0)
-    } else if let Some(s) = upper.strip_suffix("GIB").or_else(|| upper.strip_suffix('G')) {
+    } else if let Some(s) = upper
+        .strip_suffix("GIB")
+        .or_else(|| upper.strip_suffix('G'))
+    {
         (s, 1024.0 * 1024.0 * 1024.0)
-    } else if let Some(s) = upper.strip_suffix("MIB").or_else(|| upper.strip_suffix('M')) {
+    } else if let Some(s) = upper
+        .strip_suffix("MIB")
+        .or_else(|| upper.strip_suffix('M'))
+    {
         (s, 1024.0 * 1024.0)
-    } else if let Some(s) = upper.strip_suffix("KIB").or_else(|| upper.strip_suffix('K')) {
+    } else if let Some(s) = upper
+        .strip_suffix("KIB")
+        .or_else(|| upper.strip_suffix('K'))
+    {
         (s, 1024.0)
     } else {
         let s = upper.strip_suffix('B')?;

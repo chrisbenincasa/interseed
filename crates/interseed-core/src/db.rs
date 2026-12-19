@@ -635,7 +635,11 @@ impl Store {
                 current.state.as_str(),
                 next_state.as_str()
             ),
-            None => format!("state {} -> {}", current.state.as_str(), next_state.as_str()),
+            None => format!(
+                "state {} -> {}",
+                current.state.as_str(),
+                next_state.as_str()
+            ),
         };
         self.record_event(
             Some(&current.profile_id),

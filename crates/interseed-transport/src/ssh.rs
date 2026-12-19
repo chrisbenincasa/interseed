@@ -2,9 +2,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use russh::client::{self, Handle};
-use russh::keys::{PrivateKeyWithHashAlg, PublicKey, check_known_hosts, check_known_hosts_path, load_secret_key};
 use russh::ChannelMsg;
+use russh::client::{self, Handle};
+use russh::keys::{
+    PrivateKeyWithHashAlg, PublicKey, check_known_hosts, check_known_hosts_path, load_secret_key,
+};
 use tokio::sync::{Mutex, OnceCell, OwnedSemaphorePermit, Semaphore};
 use tracing::{debug, warn};
 
@@ -468,7 +470,8 @@ mod tests {
 
     #[test]
     fn parses_standard_hash_outputs() {
-        let sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  /tmp/test.mkv\n";
+        let sha =
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  /tmp/test.mkv\n";
         assert_eq!(
             parse_hash_output(sha, HashAlgorithm::Sha256).unwrap(),
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

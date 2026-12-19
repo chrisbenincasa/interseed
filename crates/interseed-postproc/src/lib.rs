@@ -10,8 +10,8 @@ pub use commit::{
     check_free_space, is_fuse_fs, validate_relative_target,
 };
 pub use extractor::{
-    ArchiveKind, AutoExtractConfig, AutoExtractor, DEFAULT_MIN_FREE_SPACE_BYTES,
-    DiscoveredArchive, ExtractReport, ToolAvailability, detect_tools, detect_tools_with,
-    discover_archives_in_dir, validate_archive_member_path,
+    ArchiveKind, AutoExtractConfig, AutoExtractor, DEFAULT_MIN_FREE_SPACE_BYTES, DiscoveredArchive,
+    ExtractReport, ToolAvailability, detect_tools, detect_tools_with, discover_archives_in_dir,
+    validate_archive_member_path,
 };
 pub use verifier::{SizeOnlyVerifier, SshHashVerifier, Verifier, VerifyOutcome};
